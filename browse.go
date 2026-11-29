@@ -8,12 +8,17 @@ package nabdbrowse
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"maps"
-	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/agent"
+	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
 
@@ -155,9 +160,19 @@ type HumanUnknownResolver interface {
 
 // Options configures Open and OpenWithControl.
 type Options struct {
-	Mode               Mode
-	ProfileMode        ProfileMode
-	UserDataDir        string
+	Mode        Mode
+	ProfileMode ProfileMode
+	UserDataDir string
+
+	// AuditDir, AuditCheckpointPath, and AuditKeysPath optionally enable signed
+	// HMAC audit logging for the session (docs/design.md §8.7). On POSIX, parent
+	// directories must have 0700 permissions and checkpoint/keys paths must reside
+	// outside AuditDir; when omitted while AuditDir is set, sibling files next to
+	// AuditDir are used.
+	AuditDir            string
+	AuditCheckpointPath string
+	AuditKeysPath       string
+
 	IdleTimeout        time.Duration
 	MemoryLimitBytes   int64
 	ExecPath           string
@@ -172,9 +187,6 @@ type Options struct {
 	Now                func() time.Time
 	UnknownResolver    HumanUnknownResolver
 	OnHumanControl     func(*HumanControl)
-	AuditLogger        agent.AuditLogger
-	TestOriginHost     string
-	TestOriginHandler  http.Handler
 	testSessionFactory func(ctx context.Context, cfg Options) (sessionBackend, error)
 }
 
@@ -297,8 +309,11 @@ func (h *HumanControl) ResolveUnknownOutcome(res UnknownResolution) error {
 
 // Session represents a single browser session without approval privileges.
 type Session struct {
-	backend  sessionBackend
-	resolver HumanUnknownResolver
+	backend     sessionBackend
+	resolver    HumanUnknownResolver
+	auditCloser io.Closer
+	closeOnce   sync.Once
+	closeErr    error
 }
 
 // Open starts a guarded browser session. Use Options.OnHumanControl (or OpenWithControl)
@@ -308,12 +323,63 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	return sess, err
 }
 
+func openSessionAudit(opts Options) (*audit.Logger, error) {
+	dir := strings.TrimSpace(opts.AuditDir)
+	ckpt := strings.TrimSpace(opts.AuditCheckpointPath)
+	keysPath := strings.TrimSpace(opts.AuditKeysPath)
+	if dir == "" {
+		if ckpt != "" || keysPath != "" {
+			return nil, safety.NewPolicyDenied("INVALID_AUDIT_CONFIG", "AuditCheckpointPath and AuditKeysPath require AuditDir")
+		}
+		return nil, nil
+	}
+	cleanDir := filepath.Clean(dir)
+	parent := filepath.Dir(cleanDir)
+	base := filepath.Base(cleanDir)
+	if ckpt == "" {
+		ckpt = filepath.Join(parent, base+".checkpoint")
+	}
+	if keysPath == "" {
+		keysPath = filepath.Join(parent, base+".keys")
+	}
+	keysPath = filepath.Clean(keysPath)
+	if err := os.MkdirAll(filepath.Dir(keysPath), 0o700); err != nil {
+		return nil, safety.NewPolicyDenied("AUDIT_INIT_FAILED", fmt.Sprintf("create audit keys directory: %v", err))
+	}
+	keys, err := audit.LoadOrCreateKeys(keysPath)
+	if err != nil {
+		return nil, safety.NewPolicyDenied("AUDIT_INIT_FAILED", fmt.Sprintf("load audit keys: %v", err))
+	}
+	logger, err := audit.Open(audit.Config{
+		Dir:            cleanDir,
+		CheckpointPath: filepath.Clean(ckpt),
+		KeysPath:       keysPath,
+		Keys:           keys,
+		Now:            opts.Now,
+	})
+	if err != nil {
+		return nil, safety.NewPolicyDenied("AUDIT_INIT_FAILED", fmt.Sprintf("open audit log: %v", err))
+	}
+	return logger, nil
+}
+
 // OpenWithControl starts a guarded browser session and returns its separate
 // out-of-band HumanControl handle.
 func OpenWithControl(ctx context.Context, opts Options) (*Session, *HumanControl, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	audLogger, audErr := openSessionAudit(opts)
+	if audErr != nil {
+		return nil, nil, wrapErr(audErr)
+	}
+	var aud agent.AuditLogger
+	var auditCloser io.Closer
+	if audLogger != nil {
+		aud = audLogger
+		auditCloser = audLogger
+	}
+
 	var backend sessionBackend
 	var err error
 	if opts.testSessionFactory != nil {
@@ -343,20 +409,24 @@ func OpenWithControl(ctx context.Context, opts Options) (*Session, *HumanControl
 			ExtraArgs:        append([]string(nil), opts.ExtraArgs...),
 			ApprovalTTL:      opts.ApprovalTTL,
 			CustomPolicy:     custom,
-			AuditLogger:      opts.AuditLogger,
+			AuditLogger:      aud,
 			SnapshotMaxBytes: opts.SnapshotMaxBytes,
 			DOMQuiet:         opts.DOMQuiet,
 			DOMQuietCeiling:  opts.DOMQuietCeiling,
 			Now:              opts.Now,
-			TestOriginHost:    opts.TestOriginHost,
-			TestOriginHandler: opts.TestOriginHandler,
 		})
 		if openErr != nil {
+			if auditCloser != nil {
+				_ = auditCloser.Close()
+			}
 			return nil, nil, wrapErr(openErr)
 		}
 		backend = &managedBackend{m: m}
 	}
 	if err != nil {
+		if auditCloser != nil {
+			_ = auditCloser.Close()
+		}
 		return nil, nil, wrapErr(err)
 	}
 	ctrl := &HumanControl{backend: backend}
@@ -364,8 +434,9 @@ func OpenWithControl(ctx context.Context, opts Options) (*Session, *HumanControl
 		opts.OnHumanControl(ctrl)
 	}
 	return &Session{
-		backend:  backend,
-		resolver: opts.UnknownResolver,
+		backend:     backend,
+		resolver:    opts.UnknownResolver,
+		auditCloser: auditCloser,
 	}, ctrl, nil
 }
 
@@ -550,8 +621,20 @@ func (s *Session) Mode() Mode { return Mode(s.backend.Mode()) }
 // Generation returns the current page generation counter.
 func (s *Session) Generation() uint64 { return s.backend.Generation() }
 
-// Close terminates the session and cleans up ephemeral state.
-func (s *Session) Close() error { return wrapErr(s.backend.Close()) }
+// Close terminates the session, closes any session-managed audit log, and
+// cleans up ephemeral state idempotently.
+func (s *Session) Close() error {
+	s.closeOnce.Do(func() {
+		err := s.backend.Close()
+		if s.auditCloser != nil {
+			if cerr := s.auditCloser.Close(); cerr != nil {
+				err = errors.Join(err, cerr)
+			}
+		}
+		s.closeErr = wrapErr(err)
+	})
+	return s.closeErr
+}
 
 // Goto navigates to rawURL.
 func (s *Session) Goto(ctx context.Context, rawURL string, opts ...CallOption) (*GotoResult, error) {

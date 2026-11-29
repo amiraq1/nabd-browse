@@ -350,12 +350,17 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	}()
 
 	// Step 4: Start authenticated local proxy.
+	testHost := opts.TestOriginHost
+	testHandler := opts.TestOriginHandler
+	if testHost == "" && testHandler == nil {
+		testHost, testHandler = testOriginFromContext(ctx)
+	}
 	blockTracker := &proxyBlockTracker{}
 	proxyCfg := proxy.Config{
 		AuthToken:         authToken,
 		UnixSocketPath:    sockPath,
-		TestOriginHost:    opts.TestOriginHost,
-		TestOriginHandler: opts.TestOriginHandler,
+		TestOriginHost:    testHost,
+		TestOriginHandler: testHandler,
 		OnDecision:        blockTracker.onDecision,
 	}
 	px, err = proxyStarter(proxyCfg)

@@ -21,6 +21,7 @@ import (
 	"github.com/amiraq1/nabd-browse/internal/cdp"
 	"github.com/amiraq1/nabd-browse/internal/egress"
 	"github.com/amiraq1/nabd-browse/internal/proxy"
+	"github.com/amiraq1/nabd-browse/internal/session"
 )
 
 func findChromeBinary() string {
@@ -123,11 +124,8 @@ func TestLiveE2E(t *testing.T) {
 		fs.ServeHTTP(w, r)
 	})
 
-	// Setup audit keys and logger (checkpoint and logs in 0700 dirs, kept separate).
-	keys, err := audit.GenerateKeys()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Setup 0700 audit directories; nabdbrowse.OpenWithControl creates/loads HMAC keys
+	// and manages audit logger lifecycle deterministically.
 	baseDir := filepath.Join(t.TempDir(), "audit-state")
 	if err := os.MkdirAll(baseDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -143,26 +141,20 @@ func TestLiveE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	auditCheckPath := filepath.Join(baseDir, "audit.checkpoint")
-	auditLogger, err := audit.Open(audit.Config{
-		Dir:            auditLogsDir,
-		CheckpointPath: auditCheckPath,
-		Keys:           keys,
-	})
-	if err != nil {
-		t.Fatalf("audit.Open: %v", err)
-	}
+	auditKeysPath := filepath.Join(baseDir, "audit.keys")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	ctx = session.WithTestOrigin(ctx, "e2e.test", testHandler)
 
 	sess, ctrl, err := nabdbrowse.OpenWithControl(ctx, nabdbrowse.Options{
-		Mode:              nabdbrowse.ModeInteractiveApproval,
-		ProfileMode:       nabdbrowse.ProfileEphemeral,
-		ExecPath:          chromePath,
-		NoSandbox:         noSandbox,
-		AuditLogger:       auditLogger,
-		TestOriginHost:    "e2e.test",
-		TestOriginHandler: testHandler,
+		Mode:                nabdbrowse.ModeInteractiveApproval,
+		ProfileMode:         nabdbrowse.ProfileEphemeral,
+		ExecPath:            chromePath,
+		NoSandbox:           noSandbox,
+		AuditDir:            auditLogsDir,
+		AuditCheckpointPath: auditCheckPath,
+		AuditKeysPath:       auditKeysPath,
 	})
 	if err != nil {
 		t.Fatalf("OpenWithControl failed: %v", err)
@@ -511,12 +503,13 @@ func TestLiveE2E(t *testing.T) {
 		}
 	})
 
-	// 7. Close session and logger, then verify entire HMAC audit chain + checkpoint
+	// 7. Close session (flushes checkpoint & closes audit log), then verify entire HMAC chain.
 	if err := sess.Close(); err != nil {
 		t.Fatalf("sess.Close failed: %v", err)
 	}
-	if err := auditLogger.Close(); err != nil {
-		t.Fatalf("auditLogger.Close failed: %v", err)
+	keys, err := audit.LoadKeys(auditKeysPath)
+	if err != nil {
+		t.Fatalf("audit.LoadKeys failed: %v", err)
 	}
 	verRes, err := audit.Verify(auditLogsDir, auditCheckPath, keys)
 	if err != nil {

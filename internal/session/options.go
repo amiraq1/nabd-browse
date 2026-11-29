@@ -127,3 +127,29 @@ type Options struct {
 	Now          func() time.Time
 	Rand         io.Reader
 }
+
+type testOriginCtxKey struct{}
+
+type testOriginConfig struct {
+	host    string
+	handler http.Handler
+}
+
+// WithTestOrigin attaches an isolated E2E test-origin handler to ctx for the
+// session's internal proxy without exposing test hooks in the public Go API.
+func WithTestOrigin(ctx context.Context, host string, h http.Handler) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, testOriginCtxKey{}, testOriginConfig{host: host, handler: h})
+}
+
+func testOriginFromContext(ctx context.Context) (string, http.Handler) {
+	if ctx == nil {
+		return "", nil
+	}
+	if cfg, ok := ctx.Value(testOriginCtxKey{}).(testOriginConfig); ok {
+		return cfg.host, cfg.handler
+	}
+	return "", nil
+}
