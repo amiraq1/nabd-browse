@@ -72,10 +72,23 @@ func (p ChromeProber) Probe(ctx context.Context, t Target) error {
 		return fmt.Errorf("tcp attempt was not dispatched: %w", nerr)
 	}
 
-	// UDP: STUN إلى الكناري عبر WebRTC (لا اتصال مباشر ما لم تُعطَّل السياسة).
+	// UDP: هدف منفصل على about:blank بعد اكتمال تحميله حتى لا يتقاطع تنقّل TCP
+	// (أو صفحة خطأ المتصفح اللاحقة) مع Runtime.evaluate.
+	udpPage, err := b.NewPage(ctx)
+	if err != nil {
+		return fmt.Errorf("udp probe page: %w", err)
+	}
+	bctx, cancel := context.WithTimeout(ctx, at)
+	berr := udpPage.Navigate(bctx, "about:blank")
+	cancel()
+	if berr != nil {
+		return fmt.Errorf("udp probe about:blank: %w", berr)
+	}
+
+	// STUN إلى الكناري عبر WebRTC (لا اتصال مباشر ما لم تُعطَّل السياسة).
 	ectx, cancel := context.WithTimeout(ctx, at+5*time.Second)
 	defer cancel()
-	v, err := page.Eval(ectx, fmt.Sprintf(probeUDPJS, t.UDPAddr))
+	v, err := udpPage.Eval(ectx, fmt.Sprintf(probeUDPJS, t.UDPAddr))
 	if err != nil {
 		return fmt.Errorf("udp attempt was not dispatched: %w", err)
 	}
