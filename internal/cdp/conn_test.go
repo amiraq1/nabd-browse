@@ -343,14 +343,11 @@ func (failWriter) Close() error              { return nil }
 
 func TestWriteFailureClosesConnection(t *testing.T) {
 	// لا نعتمد على EPIPE من نظام التشغيل (سلوكه يختلف داخل PRoot)؛ نحقن كاتباً فاشلاً.
-	respR, respW, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer respW.Close()
-	c := NewConn(failWriter{}, respR, ConnOptions{})
+	rSide, peerSide := net.Pipe()
+	defer peerSide.Close()
+	c := NewConn(failWriter{}, rSide, ConnOptions{})
 	defer c.Close()
-	err = c.Call(context.Background(), "", "Dead.dead", nil, nil)
+	err := c.Call(context.Background(), "", "Dead.dead", nil, nil)
 	if !errors.Is(err, ErrClosed) || !strings.Contains(err.Error(), "broken pipe") {
 		t.Fatalf("err = %v", err)
 	}

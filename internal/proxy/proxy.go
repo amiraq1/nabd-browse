@@ -10,6 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,14 +55,28 @@ type Config struct {
 	// request. Optional only until CDP Fetch.authRequired wiring lands;
 	// production sessions must set a per-session random token.
 	AuthToken string
+
+	// UnixSocketPath, when non-empty, makes the proxy listen on a Unix domain
+	// socket at the specified path instead of 127.0.0.1:0.
+	// On POSIX, parent directory must have 0700 permissions and the socket is
+	// chmod 0600. Symlinks are rejected.
+	UnixSocketPath string
+
+	// TestOriginHost, when set alongside TestOriginHandler, configures an isolated
+	// scoped handler for requests targeting this synthetic hostname (e.g. "e2e.test").
+	// Proxy-Authorization is still strictly required. All other destinations and
+	// all private addresses remain guarded by the SSRF policy without exception.
+	TestOriginHost    string
+	TestOriginHandler http.Handler
 }
 
 // Proxy is a local HTTP/CONNECT proxy that enforces the SSRF policy.
 type Proxy struct {
-	cfg Config
-	ln  net.Listener
-	srv *http.Server
-	tr  *http.Transport
+	cfg      Config
+	ln       net.Listener
+	sockPath string
+	srv      *http.Server
+	tr       *http.Transport
 
 	mu        sync.Mutex
 	decisions []Decision
@@ -100,11 +117,61 @@ func New(cfg Config) (*Proxy, error) {
 			return d.DialContext(ctx, "tcp", net.JoinHostPort(ip.String(), port))
 		}
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return nil, err
+	var ln net.Listener
+	var sockPath string
+	if cfg.UnixSocketPath != "" {
+		clean := filepath.Clean(cfg.UnixSocketPath)
+		if !filepath.IsAbs(clean) {
+			return nil, errors.New("proxy: unix socket path must be absolute")
+		}
+		parent := filepath.Dir(clean)
+		fi, err := os.Lstat(parent)
+		if err != nil {
+			return nil, fmt.Errorf("proxy: parent directory: %w", err)
+		}
+		if !fi.IsDir() {
+			return nil, errors.New("proxy: parent path is not a directory")
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return nil, errors.New("proxy: parent directory must not be a symlink")
+		}
+		if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o700 {
+			return nil, fmt.Errorf("proxy: parent directory permissions %04o; must be 0700", fi.Mode().Perm())
+		}
+		sfi, err := os.Lstat(clean)
+		if err == nil {
+			if sfi.Mode()&os.ModeSymlink != 0 {
+				return nil, errors.New("proxy: socket path is a symlink")
+			}
+			if sfi.Mode()&os.ModeSocket != 0 {
+				_ = os.Remove(clean)
+			} else {
+				return nil, errors.New("proxy: socket path exists and is not a socket")
+			}
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+		uLn, err := net.Listen("unix", clean)
+		if err != nil {
+			return nil, fmt.Errorf("proxy: listen unix: %w", err)
+		}
+		if runtime.GOOS != "windows" {
+			if err := os.Chmod(clean, 0o600); err != nil {
+				_ = uLn.Close()
+				_ = os.Remove(clean)
+				return nil, fmt.Errorf("proxy: chmod unix socket: %w", err)
+			}
+		}
+		ln = uLn
+		sockPath = clean
+	} else {
+		tcpLn, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			return nil, err
+		}
+		ln = tcpLn
 	}
-	p := &Proxy{cfg: cfg, ln: ln, conns: map[net.Conn]struct{}{}}
+	p := &Proxy{cfg: cfg, ln: ln, sockPath: sockPath, conns: map[net.Conn]struct{}{}}
 	p.tr = &http.Transport{
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
@@ -122,10 +189,14 @@ func New(cfg Config) (*Proxy, error) {
 	return p, nil
 }
 
-// Addr returns host:port of the listener.
+// Addr returns the address of the listener (host:port or unix socket path).
 func (p *Proxy) Addr() string { return p.ln.Addr().String() }
 
-// Close stops the proxy and closes open tunnels.
+// SocketPath returns the unix socket path if listening on a unix domain socket.
+func (p *Proxy) SocketPath() string { return p.sockPath }
+
+// Close stops the proxy and closes open tunnels. If listening on a unix domain
+// socket, the socket file is removed.
 func (p *Proxy) Close() error {
 	p.mu.Lock()
 	p.closed = true
@@ -135,6 +206,9 @@ func (p *Proxy) Close() error {
 	p.mu.Unlock()
 	err := p.srv.Close()
 	p.tr.CloseIdleConnections()
+	if p.sockPath != "" {
+		_ = os.Remove(p.sockPath)
+	}
 	return err
 }
 
@@ -298,6 +372,29 @@ func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Proxy-Authenticate", `Basic realm="nabd-browse"`)
 		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 		return
+	}
+	// Scoped test origin handler: serves fixture pages for a synthetic host (e.g. "e2e.test")
+	// without weakening the SSRF policy for any real destination or private IP.
+	if p.cfg.TestOriginHandler != nil && p.cfg.TestOriginHost != "" {
+		reqHost := r.URL.Hostname()
+		if reqHost == "" {
+			reqHost = r.Host
+			if h, _, err := net.SplitHostPort(reqHost); err == nil {
+				reqHost = h
+			}
+		}
+		if strings.EqualFold(reqHost, p.cfg.TestOriginHost) {
+			p.record(Decision{
+				Method:  r.Method,
+				Host:    reqHost,
+				Port:    r.URL.Port(),
+				Allowed: true,
+				Reason:  "test origin handler",
+			})
+			stripHopByHop(r.Header)
+			p.cfg.TestOriginHandler.ServeHTTP(w, r)
+			return
+		}
 	}
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)

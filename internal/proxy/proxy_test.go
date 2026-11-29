@@ -12,6 +12,9 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -561,5 +564,168 @@ func TestHopByHopStrippedFromResponse(t *testing.T) {
 	}
 	if got := resp.Header.Get("X-End-To-End"); got != "preserved" {
 		t.Errorf("X-End-To-End = %q, want preserved", got)
+	}
+}
+
+func TestProxyUnixSocket_BasicAndCleanup(t *testing.T) {
+	dir := t.TempDir()
+	sockDir := filepath.Join(dir, "sockdir")
+	if err := os.Mkdir(sockDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sockPath := filepath.Join(sockDir, "proxy.sock")
+
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	dl := &dialLog{target: func() string { return "127.0.0.1:0" }}
+
+	p, err := New(Config{
+		Resolver:       res,
+		Dialer:         dl.Dial,
+		AuthToken:      "test-auth-123",
+		UnixSocketPath: sockPath,
+	})
+	if err != nil {
+		t.Fatalf("New with UnixSocketPath failed: %v", err)
+	}
+	if p.SocketPath() != sockPath {
+		t.Errorf("SocketPath() = %q, want %q", p.SocketPath(), sockPath)
+	}
+	if p.Addr() != sockPath {
+		t.Errorf("Addr() = %q, want %q", p.Addr(), sockPath)
+	}
+
+	// Verify socket file was created
+	fi, err := os.Lstat(sockPath)
+	if err != nil {
+		t.Fatalf("os.Lstat(sockPath): %v", err)
+	}
+	if runtime.GOOS != "windows" && fi.Mode()&os.ModeSocket == 0 {
+		t.Errorf("sockPath mode = %v, expected ModeSocket", fi.Mode())
+	}
+
+	// HTTP client communicating over Unix socket
+	c := &http.Client{
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return net.Dial("unix", sockPath)
+			},
+		},
+	}
+
+	// Request without auth token: must be rejected with 407
+	reqNoAuth, err := http.NewRequest(http.MethodGet, "http://example.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respNoAuth, err := c.Do(reqNoAuth)
+	if err != nil {
+		t.Fatalf("request over unix socket failed: %v", err)
+	}
+	respNoAuth.Body.Close()
+	if respNoAuth.StatusCode != http.StatusProxyAuthRequired {
+		t.Errorf("unauth status = %d, want 407", respNoAuth.StatusCode)
+	}
+
+	// Close proxy and ensure socket file is removed
+	if err := p.Close(); err != nil {
+		t.Fatalf("p.Close(): %v", err)
+	}
+	if _, err := os.Lstat(sockPath); !os.IsNotExist(err) {
+		t.Errorf("sockPath still exists after Close()")
+	}
+}
+
+func TestProxyUnixSocket_ParentDirValidation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits not applicable on Windows")
+	}
+	dir := t.TempDir()
+	badPermDir := filepath.Join(dir, "badperm")
+	if err := os.Mkdir(badPermDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sockPath := filepath.Join(badPermDir, "proxy.sock")
+
+	_, err := New(Config{UnixSocketPath: sockPath})
+	if err == nil {
+		t.Fatal("expected error for 0755 parent dir permissions, got nil")
+	}
+	if !strings.Contains(err.Error(), "0700") {
+		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+func TestProxy_TestOriginHandler(t *testing.T) {
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) {
+		if h == "blocked.private" {
+			return ip("10.0.0.1"), nil
+		}
+		return ip("203.0.113.9"), nil
+	}}
+	dl := &dialLog{target: func() string { return "127.0.0.1:0" }}
+
+	originCalled := false
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originCalled = true
+		w.Header().Set("X-Test-Page", "ok")
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "test page content")
+	})
+
+	p, err := New(Config{
+		Resolver:          res,
+		Dialer:            dl.Dial,
+		AuthToken:         "tok-secret",
+		TestOriginHost:    "e2e.test",
+		TestOriginHandler: handler,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	u, _ := url.Parse("http://" + p.Addr())
+	c := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u)}}
+
+	// 1. Without auth -> 407
+	req1, _ := http.NewRequest(http.MethodGet, "http://e2e.test/hello", nil)
+	resp1, err := c.Do(req1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp1.Body.Close()
+	if resp1.StatusCode != http.StatusProxyAuthRequired {
+		t.Errorf("unauth status = %d, want 407", resp1.StatusCode)
+	}
+
+	// 2. With auth -> served by handler
+	req2, _ := http.NewRequest(http.MethodGet, "http://e2e.test/hello", nil)
+	req2.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("user:tok-secret")))
+	resp2, err := c.Do(req2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+	if resp2.StatusCode != http.StatusOK {
+		t.Errorf("status = %d, want 200", resp2.StatusCode)
+	}
+	if string(body) != "test page content" {
+		t.Errorf("body = %q, want 'test page content'", string(body))
+	}
+	if !originCalled {
+		t.Error("TestOriginHandler was not called")
+	}
+
+	// 3. Private destination -> blocked with 403 Forbidden even with TestOriginHandler configured
+	req3, _ := http.NewRequest(http.MethodGet, "http://blocked.private/secret", nil)
+	req3.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("user:tok-secret")))
+	resp3, err := c.Do(req3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp3.Body.Close()
+	if resp3.StatusCode != http.StatusForbidden {
+		t.Errorf("blocked destination status = %d, want 403", resp3.StatusCode)
 	}
 }

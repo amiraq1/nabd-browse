@@ -3,12 +3,14 @@ package session
 import (
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -73,6 +75,7 @@ type Session struct {
 	mode        safety.Mode
 	profileMode ProfileMode
 	profileDir  string
+	sockDir     string
 	initialPage Page
 	proxy       ProxyInstance
 	engine      Engine
@@ -176,9 +179,34 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	}
 
 	// Step 3: Fail-closed egress check BEFORE starting proxy or browser.
+	useNetns := runtime.GOOS == "linux" &&
+		len(opts.CDP.Prefix) == 0 &&
+		opts.Launcher == nil &&
+		opts.StartProxy == nil &&
+		egress.NetnsSupported()
+	var sockDir, sockPath, bridgeAddr string
+	if useNetns {
+		var sErr error
+		sockDir, sErr = os.MkdirTemp("", "nabd-proxy-*")
+		if sErr != nil {
+			return nil, fmt.Errorf("session: create proxy socket dir: %w", sErr)
+		}
+		sockPath = filepath.Join(sockDir, "proxy.sock")
+		bPort, pErr := randomBridgePort(rnd)
+		if pErr != nil {
+			_ = os.RemoveAll(sockDir)
+			return nil, fmt.Errorf("session: allocate netns bridge port: %w", pErr)
+		}
+		bridgeAddr = fmt.Sprintf("127.0.0.1:%d", bPort)
+	}
+
 	prober := opts.EgressProber
 	if prober == nil {
-		prober = egress.ChromeProber{Options: opts.CDP}
+		probeCDP := opts.CDP
+		if useNetns {
+			probeCDP.Prefix = egress.NetnsPrefix("")
+		}
+		prober = egress.ChromeProber{Options: probeCDP}
 	}
 	rep, eErr := egressFn(ctx, egress.Config{
 		Prober:    prober,
@@ -186,6 +214,9 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		DevBypass: opts.DevBypass,
 	})
 	if eErr != nil || (!rep.Enforced && !rep.Bypassed) {
+		if sockDir != "" {
+			_ = os.RemoveAll(sockDir)
+		}
 		if opts.AuditLogger != nil {
 			_, _ = opts.AuditLogger.Append(audit.Entry{
 				SessionID: sid,
@@ -214,10 +245,16 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if profMode == ProfileEphemeral && profileDir == "" {
 		profileDir, err = os.MkdirTemp("", "nabd-profile-*")
 		if err != nil {
+			if sockDir != "" {
+				_ = os.RemoveAll(sockDir)
+			}
 			return nil, fmt.Errorf("session: create ephemeral profile: %w", err)
 		}
 	} else {
 		if err := os.MkdirAll(profileDir, 0o700); err != nil {
+			if sockDir != "" {
+				_ = os.RemoveAll(sockDir)
+			}
 			return nil, fmt.Errorf("session: create profile dir: %w", err)
 		}
 	}
@@ -239,20 +276,36 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		if px != nil {
 			_ = px.Close()
 		}
+		if sockDir != "" {
+			_ = os.RemoveAll(sockDir)
+		}
 		if profMode == ProfileEphemeral && profileDir != "" {
 			_ = os.RemoveAll(filepath.Clean(profileDir))
 		}
 	}()
 
 	// Step 4: Start authenticated local proxy.
-	px, err = proxyStarter(proxy.Config{AuthToken: authToken})
+	proxyCfg := proxy.Config{
+		AuthToken:         authToken,
+		UnixSocketPath:    sockPath,
+		TestOriginHost:    opts.TestOriginHost,
+		TestOriginHandler: opts.TestOriginHandler,
+	}
+	px, err = proxyStarter(proxyCfg)
 	if err != nil {
 		return nil, fmt.Errorf("session: start proxy: %w", err)
 	}
 
 	// Step 5: Launch engine with proxy address and isolated profile.
 	cdpOpts := opts.CDP
-	cdpOpts.ProxyAddr = px.Addr()
+	trustedProxy := px.Addr()
+	if useNetns {
+		cdpOpts.Prefix = egress.NetnsPrefix(sockPath)
+		cdpOpts.ProxyAddr = bridgeAddr
+		trustedProxy = bridgeAddr
+	} else {
+		cdpOpts.ProxyAddr = px.Addr()
+	}
 	cdpOpts.UserDataDir = profileDir
 	cdpOpts.ProbeNoProxy = false
 	eng, err = launcher(ctx, cdpOpts)
@@ -272,7 +325,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	guard, err = safety.NewFetchGuard(eng, safety.FetchGuardConfig{
 		SessionID:               page.SessionID(),
 		Mode:                    parsedMode,
-		TrustedProxyAddr:        px.Addr(),
+		TrustedProxyAddr:        trustedProxy,
 		ProxyAuthUser:           "nabd",
 		ProxyAuthToken:          authToken,
 		AllowNonGetWithinWindow: windowFn,
@@ -303,6 +356,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		mode:                    parsedMode,
 		profileMode:             profMode,
 		profileDir:              profileDir,
+		sockDir:                 sockDir,
 		initialPage:             page,
 		proxy:                   px,
 		engine:                  eng,
@@ -330,6 +384,16 @@ func randomHexID(prefix string, numBytes int, rnd io.Reader) (string, error) {
 		return "", err
 	}
 	return prefix + hex.EncodeToString(buf), nil
+}
+
+func randomBridgePort(rnd io.Reader) (int, error) {
+	var buf [2]byte
+	if _, err := io.ReadFull(rnd, buf[:]); err != nil {
+		return 0, err
+	}
+	n := binary.BigEndian.Uint16(buf[:])
+	// Ephemeral port range 32768..60767 inside the fresh isolated netns.
+	return 32768 + int(n%28000), nil
 }
 
 // ID returns the unique session ID.
@@ -480,6 +544,11 @@ func (s *Session) teardown(auditAction string, decision audit.Decision, outcome 
 		if s.profileMode == ProfileEphemeral && s.profileDir != "" {
 			if err := os.RemoveAll(filepath.Clean(s.profileDir)); err != nil {
 				errs = append(errs, fmt.Errorf("remove ephemeral profile: %w", err))
+			}
+		}
+		if s.sockDir != "" {
+			if err := os.RemoveAll(filepath.Clean(s.sockDir)); err != nil {
+				errs = append(errs, fmt.Errorf("remove proxy socket dir: %w", err))
 			}
 		}
 		if s.audit != nil && auditAction != "" {

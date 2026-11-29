@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"net/http"
 	"strings"
 	"time"
 
@@ -171,6 +172,9 @@ type Options struct {
 	Now                func() time.Time
 	UnknownResolver    HumanUnknownResolver
 	OnHumanControl     func(*HumanControl)
+	AuditLogger        agent.AuditLogger
+	TestOriginHost     string
+	TestOriginHandler  http.Handler
 	testSessionFactory func(ctx context.Context, cfg Options) (sessionBackend, error)
 }
 
@@ -339,10 +343,13 @@ func OpenWithControl(ctx context.Context, opts Options) (*Session, *HumanControl
 			ExtraArgs:        append([]string(nil), opts.ExtraArgs...),
 			ApprovalTTL:      opts.ApprovalTTL,
 			CustomPolicy:     custom,
+			AuditLogger:      opts.AuditLogger,
 			SnapshotMaxBytes: opts.SnapshotMaxBytes,
 			DOMQuiet:         opts.DOMQuiet,
 			DOMQuietCeiling:  opts.DOMQuietCeiling,
 			Now:              opts.Now,
+			TestOriginHost:    opts.TestOriginHost,
+			TestOriginHandler: opts.TestOriginHandler,
 		})
 		if openErr != nil {
 			return nil, nil, wrapErr(openErr)

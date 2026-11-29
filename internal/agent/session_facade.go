@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"net/http"
 	"os"
 	"runtime"
 	"time"
@@ -46,6 +47,9 @@ type SessionConfig struct {
 	DOMQuiet         time.Duration
 	DOMQuietCeiling  time.Duration
 	Now              func() time.Time
+
+	TestOriginHost    string
+	TestOriginHandler http.Handler
 }
 
 // ManagedAgent binds a live browser Session, an ApprovalStore (with its human
@@ -86,8 +90,10 @@ func OpenManaged(ctx context.Context, cfg SessionConfig) (*ManagedAgent, error) 
 			Prefix:    cfg.EnginePrefix,
 			ExtraArgs: cfg.ExtraArgs,
 		},
-		AuditLogger: aud,
-		Now:         cfg.Now,
+		AuditLogger:       aud,
+		Now:               cfg.Now,
+		TestOriginHost:    cfg.TestOriginHost,
+		TestOriginHandler: cfg.TestOriginHandler,
 	})
 	if err != nil {
 		return nil, err

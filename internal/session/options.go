@@ -7,6 +7,7 @@ package session
 import (
 	"context"
 	"io"
+	"net/http"
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/audit"
@@ -111,6 +112,11 @@ type Options struct {
 	EgressProber egress.Prober
 	// EgressTimeout overrides egress.Config.Timeout.
 	EgressTimeout time.Duration
+
+	// TestOriginHost and TestOriginHandler optionally configure a scoped handler in the
+	// session proxy for serving E2E fixture pages without weakening SSRF policy.
+	TestOriginHost    string
+	TestOriginHandler http.Handler
 
 	// Injectable dependencies for deterministic testing.
 	EgressCheck  EgressChecker
