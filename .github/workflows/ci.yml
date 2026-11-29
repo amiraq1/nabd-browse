@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Go vet (Linux)
+        run: go vet ./...
+
+      - name: Unit tests with race detector
+        run: go test -race -count=1 -short ./...
+
+      - name: Loopback test build tag (proxy)
+        run: go test -race -count=1 -tags nbrowse_testloopback ./internal/proxy
+
+      - name: Dev bypass build tag (egress)
+        run: go test -race -count=1 -tags nbrowse_dev_bypass ./internal/egress -run TestBypass
+
+      - name: Go vet (Windows cross-check)
+        env:
+          GOOS: windows
+          GOARCH: amd64
+        run: go vet ./...
