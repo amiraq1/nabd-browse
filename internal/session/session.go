@@ -1,0 +1,458 @@
+package session
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/amiraq1/nabd-browse/internal/audit"
+	"github.com/amiraq1/nabd-browse/internal/cdp"
+	"github.com/amiraq1/nabd-browse/internal/egress"
+	"github.com/amiraq1/nabd-browse/internal/proxy"
+	"github.com/amiraq1/nabd-browse/internal/safety"
+)
+
+type cdpPageAdapter struct {
+	p *cdp.Page
+}
+
+func (a cdpPageAdapter) TargetID() string  { return a.p.TargetID }
+func (a cdpPageAdapter) SessionID() string { return a.p.SessionID }
+func (a cdpPageAdapter) Navigate(ctx context.Context, url string) error {
+	return a.p.Navigate(ctx, url)
+}
+
+type cdpBrowserAdapter struct {
+	b *cdp.Browser
+}
+
+func (a cdpBrowserAdapter) Call(ctx context.Context, sessionID, method string, params, result any) error {
+	return a.b.Call(ctx, sessionID, method, params, result)
+}
+
+func (a cdpBrowserAdapter) Subscribe(method string) (<-chan cdp.Event, func()) {
+	return a.b.Subscribe(method)
+}
+
+func (a cdpBrowserAdapter) NewPage(ctx context.Context) (Page, error) {
+	p, err := a.b.NewPage(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return cdpPageAdapter{p: p}, nil
+}
+
+func (a cdpBrowserAdapter) Pid() int                { return a.b.Pid() }
+func (a cdpBrowserAdapter) Exited() <-chan struct{} { return a.b.Exited() }
+func (a cdpBrowserAdapter) ExitError() error        { return a.b.ExitError() }
+func (a cdpBrowserAdapter) Close() error            { return a.b.Close() }
+
+func defaultLauncher(ctx context.Context, opts cdp.Options) (Engine, error) {
+	b, err := cdp.Launch(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return cdpBrowserAdapter{b: b}, nil
+}
+
+func defaultProxyStarter(cfg proxy.Config) (ProxyInstance, error) {
+	return proxy.New(cfg)
+}
+
+// Session owns the runtime resources of one browser session.
+type Session struct {
+	id          string
+	mode        safety.Mode
+	profileMode ProfileMode
+	profileDir  string
+	initialPage Page
+	proxy       ProxyInstance
+	engine      Engine
+	guard       *safety.FetchGuard
+	audit       AuditLogger
+
+	idleTimeout             time.Duration
+	memoryLimitBytes        int64
+	memoryPollInterval      time.Duration
+	allowUnmeasurableMemory bool
+	memReader               MemoryReader
+	now                     func() time.Time
+
+	mu          sync.Mutex
+	state       State
+	deadReason  DeadReason
+	deadDetail  string
+	lastActive  time.Time
+	cleanupErr  error
+	stopCh      chan struct{}
+	stopOnce    sync.Once
+	cleanupOnce sync.Once
+	monWG       sync.WaitGroup
+}
+
+// Open enforces fail-closed egress verification, starts the authenticated local
+// proxy, launches the engine, enables FetchGuard, records the audit start event,
+// and starts background lifecycle monitoring.
+func Open(ctx context.Context, opts Options) (*Session, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	mode := opts.Mode
+	if mode == "" {
+		mode = safety.ModeInteractiveApproval
+	}
+	parsedMode, err := safety.ParseMode(string(mode))
+	if err != nil {
+		return nil, err
+	}
+
+	profMode := opts.ProfileMode
+	if profMode == "" {
+		profMode = ProfileEphemeral
+	}
+	switch profMode {
+	case ProfileEphemeral:
+	case ProfilePersistent:
+		if opts.UserDataDir == "" {
+			return nil, safety.NewPolicyDenied("MISSING_USER_DATA_DIR", "persistent profile requires an explicit UserDataDir")
+		}
+	default:
+		return nil, safety.NewPolicyDenied("UNKNOWN_PROFILE_MODE", "unknown profile mode")
+	}
+
+	idleTimeout := opts.IdleTimeout
+	if idleTimeout == 0 {
+		idleTimeout = DefaultIdleTimeout
+	}
+	memLimit := opts.MemoryLimitBytes
+	if memLimit == 0 {
+		memLimit = DefaultMemoryLimitBytes
+	}
+	memPoll := opts.MemoryPollInterval
+	if memPoll <= 0 {
+		memPoll = DefaultMemoryPollInterval
+	}
+	nowFn := opts.Now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	rnd := opts.Rand
+	if rnd == nil {
+		rnd = rand.Reader
+	}
+	egressFn := opts.EgressCheck
+	if egressFn == nil {
+		egressFn = egress.Check
+	}
+	launcher := opts.Launcher
+	if launcher == nil {
+		launcher = defaultLauncher
+	}
+	proxyStarter := opts.StartProxy
+	if proxyStarter == nil {
+		proxyStarter = defaultProxyStarter
+	}
+	memReader := opts.MemoryReader
+	if memReader == nil {
+		memReader = newPlatformMemoryReader(opts.CgroupMemoryPath)
+	}
+
+	sid, err := randomHexID("s_", 16, rnd)
+	if err != nil {
+		return nil, safety.NewPolicyDenied("SESSION_ID_GENERATION_FAILED", fmt.Sprintf("cannot generate session id: %v", err))
+	}
+	authToken, err := randomHexID("", 32, rnd)
+	if err != nil {
+		return nil, safety.NewPolicyDenied("AUTH_TOKEN_GENERATION_FAILED", fmt.Sprintf("cannot generate proxy auth token: %v", err))
+	}
+
+	// Step 3: Fail-closed egress check BEFORE starting proxy or browser.
+	prober := opts.EgressProber
+	if prober == nil {
+		prober = egress.ChromeProber{Options: opts.CDP}
+	}
+	rep, eErr := egressFn(ctx, egress.Config{
+		Prober:    prober,
+		Timeout:   opts.EgressTimeout,
+		DevBypass: opts.DevBypass,
+	})
+	if eErr != nil || (!rep.Enforced && !rep.Bypassed) {
+		if opts.AuditLogger != nil {
+			_, _ = opts.AuditLogger.Append(audit.Entry{
+				SessionID: sid,
+				Action:    "start",
+				Decision:  audit.DecisionDeny,
+				Outcome:   string(safety.ErrCodePolicyDenied),
+			})
+		}
+		reason := egress.Code
+		msg := "egress isolation could not be verified; refusing to start session"
+		if eErr != nil {
+			msg = fmt.Sprintf("egress isolation check failed (%s): %v", egress.Code, eErr)
+		}
+		return nil, safety.NewError(
+			safety.ErrCodePolicyDenied,
+			reason,
+			msg,
+			"run inside verified OS-level network egress confinement; production cannot start without it",
+			false,
+			map[string]any{"reason": reason},
+		)
+	}
+
+	// Prepare profile directory.
+	profileDir := opts.UserDataDir
+	if profMode == ProfileEphemeral && profileDir == "" {
+		profileDir, err = os.MkdirTemp("", "nabd-profile-*")
+		if err != nil {
+			return nil, fmt.Errorf("session: create ephemeral profile: %w", err)
+		}
+	} else {
+		if err := os.MkdirAll(profileDir, 0o700); err != nil {
+			return nil, fmt.Errorf("session: create profile dir: %w", err)
+		}
+	}
+
+	var px ProxyInstance
+	var eng Engine
+	var guard *safety.FetchGuard
+	committed := false
+	defer func() {
+		if committed {
+			return
+		}
+		if guard != nil {
+			guard.Close()
+		}
+		if eng != nil {
+			_ = eng.Close()
+		}
+		if px != nil {
+			_ = px.Close()
+		}
+		if profMode == ProfileEphemeral && profileDir != "" {
+			_ = os.RemoveAll(filepath.Clean(profileDir))
+		}
+	}()
+
+	// Step 4: Start authenticated local proxy.
+	px, err = proxyStarter(proxy.Config{AuthToken: authToken})
+	if err != nil {
+		return nil, fmt.Errorf("session: start proxy: %w", err)
+	}
+
+	// Step 5: Launch engine with proxy address and isolated profile.
+	cdpOpts := opts.CDP
+	cdpOpts.ProxyAddr = px.Addr()
+	cdpOpts.UserDataDir = profileDir
+	cdpOpts.ProbeNoProxy = false
+	eng, err = launcher(ctx, cdpOpts)
+	if err != nil {
+		return nil, fmt.Errorf("session: launch engine: %w", err)
+	}
+
+	// Step 6: Enable FetchGuard on initial page BEFORE exposing the session.
+	page, err := eng.NewPage(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("session: create initial page: %w", err)
+	}
+	guard, err = safety.NewFetchGuard(eng, safety.FetchGuardConfig{
+		SessionID:        page.SessionID(),
+		Mode:             parsedMode,
+		TrustedProxyAddr: px.Addr(),
+		ProxyAuthUser:    "nabd",
+		ProxyAuthToken:   authToken,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("session: init fetch guard: %w", err)
+	}
+	if err := guard.Start(ctx); err != nil {
+		return nil, fmt.Errorf("session: start fetch guard: %w", err)
+	}
+
+	// Step 7: Audit session start.
+	if opts.AuditLogger != nil {
+		if _, err := opts.AuditLogger.Append(audit.Entry{
+			SessionID: sid,
+			TargetID:  page.TargetID(),
+			Action:    "start",
+			Decision:  audit.DecisionAllow,
+			Outcome:   audit.OutcomeConfirmed,
+		}); err != nil {
+			return nil, fmt.Errorf("session: audit start: %w", err)
+		}
+	}
+
+	s := &Session{
+		id:                      sid,
+		mode:                    parsedMode,
+		profileMode:             profMode,
+		profileDir:              profileDir,
+		initialPage:             page,
+		proxy:                   px,
+		engine:                  eng,
+		guard:                   guard,
+		audit:                   opts.AuditLogger,
+		idleTimeout:             idleTimeout,
+		memoryLimitBytes:        memLimit,
+		memoryPollInterval:      memPoll,
+		allowUnmeasurableMemory: opts.AllowUnmeasurableMemory,
+		memReader:               memReader,
+		now:                     nowFn,
+		state:                   StateRunning,
+		lastActive:              nowFn(),
+		stopCh:                  make(chan struct{}),
+	}
+	committed = true
+	s.startMonitor()
+	return s, nil
+}
+
+func randomHexID(prefix string, numBytes int, rnd io.Reader) (string, error) {
+	buf := make([]byte, numBytes)
+	if _, err := io.ReadFull(rnd, buf); err != nil {
+		return "", err
+	}
+	return prefix + hex.EncodeToString(buf), nil
+}
+
+// ID returns the unique session ID.
+func (s *Session) ID() string { return s.id }
+
+// Mode returns the session safety mode.
+func (s *Session) Mode() safety.Mode { return s.mode }
+
+// ProfileMode returns whether the profile is ephemeral or persistent.
+func (s *Session) ProfileMode() ProfileMode { return s.profileMode }
+
+// ProfileDir returns the profile directory path.
+func (s *Session) ProfileDir() string { return s.profileDir }
+
+// ProxyAddr returns host:port of the session's local SSRF proxy.
+func (s *Session) ProxyAddr() string { return s.proxy.Addr() }
+
+// InitialPage returns the initial attached page target guarded by FetchGuard.
+func (s *Session) InitialPage() Page { return s.initialPage }
+
+// State returns the current lifecycle state.
+func (s *Session) State() State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state
+}
+
+// DeadReason returns the SESSION_DEAD reason if the session died, or empty otherwise.
+func (s *Session) DeadReason() DeadReason {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.deadReason
+}
+
+// Touch records activity to reset the idle timeout while the session is running.
+func (s *Session) Touch() {
+	s.mu.Lock()
+	if s.state == StateRunning {
+		s.lastActive = s.now()
+	}
+	s.mu.Unlock()
+}
+
+// CheckAlive returns nil if the session is running, or a SESSION_DEAD SafetyError.
+func (s *Session) CheckAlive() error {
+	s.mu.Lock()
+	st := s.state
+	dr := s.deadReason
+	detail := s.deadDetail
+	s.mu.Unlock()
+
+	if st == StateRunning {
+		return nil
+	}
+	reason := string(dr)
+	if reason == "" {
+		reason = "SESSION_CLOSED"
+	}
+	details := map[string]any{"reason": reason}
+	if detail != "" {
+		details["detail"] = detail
+	}
+	return safety.NewError(
+		safety.ErrCodeSessionDead,
+		reason,
+		fmt.Sprintf("session is not alive (%s)", reason),
+		"call start to create a new session explicitly; login state is never silently recovered",
+		false,
+		details,
+	)
+}
+
+// Close stops monitoring, shuts down FetchGuard, engine, and proxy, deletes
+// ephemeral profiles, and logs the close event. It is idempotent and safe for
+// concurrent calls, returning all cleanup errors joined.
+func (s *Session) Close() error {
+	s.stopOnce.Do(func() { close(s.stopCh) })
+	s.monWG.Wait()
+
+	s.mu.Lock()
+	wasRunning := s.state == StateRunning
+	if wasRunning {
+		s.state = StateClosed
+	}
+	s.mu.Unlock()
+
+	action := "close"
+	decision := audit.DecisionAllow
+	outcome := audit.OutcomeConfirmed
+	if !wasRunning {
+		action = ""
+	}
+	return s.teardown(action, decision, outcome)
+}
+
+func (s *Session) teardown(auditAction string, decision audit.Decision, outcome string) error {
+	s.cleanupOnce.Do(func() {
+		var errs []error
+		if s.guard != nil {
+			s.guard.Close()
+		}
+		if s.engine != nil {
+			if err := s.engine.Close(); err != nil {
+				errs = append(errs, fmt.Errorf("close engine: %w", err))
+			}
+		}
+		if s.proxy != nil {
+			if err := s.proxy.Close(); err != nil {
+				errs = append(errs, fmt.Errorf("close proxy: %w", err))
+			}
+		}
+		if s.profileMode == ProfileEphemeral && s.profileDir != "" {
+			if err := os.RemoveAll(filepath.Clean(s.profileDir)); err != nil {
+				errs = append(errs, fmt.Errorf("remove ephemeral profile: %w", err))
+			}
+		}
+		if s.audit != nil && auditAction != "" {
+			tid := ""
+			if s.initialPage != nil {
+				tid = s.initialPage.TargetID()
+			}
+			if _, err := s.audit.Append(audit.Entry{
+				SessionID: s.id,
+				TargetID:  tid,
+				Action:    auditAction,
+				Decision:  decision,
+				Outcome:   outcome,
+			}); err != nil {
+				errs = append(errs, fmt.Errorf("audit %s: %w", auditAction, err))
+			}
+		}
+		s.cleanupErr = errors.Join(errs...)
+	})
+	return s.cleanupErr
+}
