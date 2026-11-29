@@ -1,0 +1,20 @@
+[
+  {
+    "case": "A control: chromedp default (TCP ws)",
+    "outcome": "OK",
+    "detail": "title=ok",
+    "elapsed_ms": 3013
+  },
+  {
+    "case": "B chromedp + --remote-debugging-pipe (chromedp still adds --remote-debugging-port=0)",
+    "outcome": "FAIL",
+    "detail": "chrome failed to start:\n[1129/034042.591556:ERROR:../src/chrome/app/chrome_main_delegate.cc:1255] Remote debugging pipe file descriptors are not open.\n",
+    "elapsed_ms": 444
+  },
+  {
+    "case": "C chromedp + pipe + port flag suppressed (Flag remote-debugging-port=false)",
+    "outcome": "FAIL",
+    "detail": "chrome failed to start:\n[1129/034043.307502:ERROR:../src/chrome/app/chrome_main_delegate.cc:1255] Remote debugging pipe file descriptors are not open.\n",
+    "elapsed_ms": 608
+  }
+]

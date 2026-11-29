@@ -1,0 +1,81 @@
+{
+  "all_sensitive_output_equal_token": true,
+  "distinct_output_lengths_among_sensitive": 1,
+  "non_sensitive_untouched": true,
+  "note": "الحقل ذو الاسم pwempty فارغ عمداً: يجب أن يُحجب أيضاً بالوسم نفسه حتى لا يُسرَّب كونه فارغاً.",
+  "rows": [
+    {
+      "dom_id": "cc",
+      "raw_ax_value": "4111111111111111",
+      "raw_ax_value_runes": 16,
+      "sensitive_by_dom": true,
+      "output_value": "[REDACTED]",
+      "output_value_runes": 10,
+      "type_attr": "text",
+      "autocomplete_attr": "cc-number"
+    },
+    {
+      "dom_id": "otp",
+      "raw_ax_value": "123456",
+      "raw_ax_value_runes": 6,
+      "sensitive_by_dom": true,
+      "output_value": "[REDACTED]",
+      "output_value_runes": 10,
+      "type_attr": "text",
+      "autocomplete_attr": "one-time-code"
+    },
+    {
+      "dom_id": "pw",
+      "raw_ax_value": "•••",
+      "raw_ax_value_runes": 3,
+      "sensitive_by_dom": true,
+      "output_value": "[REDACTED]",
+      "output_value_runes": 10,
+      "type_attr": "password",
+      "autocomplete_attr": "current-password"
+    },
+    {
+      "dom_id": "pw2",
+      "raw_ax_value": "•••••••••••••••••",
+      "raw_ax_value_runes": 17,
+      "sensitive_by_dom": true,
+      "output_value": "[REDACTED]",
+      "output_value_runes": 10,
+      "type_attr": "password",
+      "autocomplete_attr": ""
+    },
+    {
+      "dom_id": "pw3",
+      "raw_ax_value": "••••••••••••••••••••••••••••••••••••••••",
+      "raw_ax_value_runes": 40,
+      "sensitive_by_dom": true,
+      "output_value": "[REDACTED]",
+      "output_value_runes": 10,
+      "type_attr": "PASSWORD",
+      "autocomplete_attr": ""
+    },
+    {
+      "dom_id": "pwempty",
+      "raw_ax_value": "",
+      "raw_ax_value_runes": 0,
+      "sensitive_by_dom": true,
+      "output_value": "[REDACTED]",
+      "output_value_runes": 10,
+      "type_attr": "password",
+      "autocomplete_attr": ""
+    },
+    {
+      "dom_id": "user",
+      "raw_ax_value": "ali",
+      "raw_ax_value_runes": 3,
+      "sensitive_by_dom": false,
+      "output_value": "ali",
+      "output_value_runes": 3,
+      "type_attr": "text",
+      "autocomplete_attr": ""
+    }
+  ],
+  "secret_or_mask_in_output_json": false,
+  "sensitive_fields": 6,
+  "token": "[REDACTED]"
+}

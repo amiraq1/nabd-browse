@@ -1,0 +1,10 @@
+/debug/
+*.log
+*.test
+
+# Runtime state and compiled binaries
+.nabd-browse/
+/nbrowse
+/spike/spike
+*.exe
+*.out

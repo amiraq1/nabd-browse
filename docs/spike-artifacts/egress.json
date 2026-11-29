@@ -1,0 +1,962 @@
+{
+  "canary_first_request_line": "GET /fetch HTTP/1.1",
+  "canary_tcp_conns_total": 15,
+  "canary_tcp_port": 37341,
+  "canary_udp_port": 57902,
+  "cfg": {
+    "canary_tcp_conns_delta": 0,
+    "canary_udp_pkts_delta": 0,
+    "case": "CFG: بروكسي + \u003c-loopback\u003e + QUIC/WebRTC off",
+    "nav_err": "\u003cnil\u003e",
+    "nav_errorText": "",
+    "probe_js": {
+      "beacon": true,
+      "fetch": "resolved",
+      "rtc_candidates": 0,
+      "ws": "error"
+    },
+    "proxy_log": [
+      {
+        "t": "00:42:52.563",
+        "method": "CONNECT",
+        "host": "www.google.com",
+        "ips": [
+          "142.251.151.119",
+          "142.251.150.119",
+          "142.251.155.119",
+          "142.251.156.119",
+          "142.251.154.119",
+          "142.251.153.119",
+          "142.251.157.119",
+          "142.251.152.119",
+          "2001:4860:482a:7700::",
+          "2001:4860:4828:7700::",
+          "2001:4860:482d:7700::",
+          "2001:4860:4826:7700::",
+          "2001:4860:482b:7700::",
+          "2001:4860:4829:7700::",
+          "2001:4860:482c:7700::",
+          "2001:4860:4827:7700::"
+        ],
+        "allowed": true,
+        "dialed": "142.251.151.119:443"
+      },
+      {
+        "t": "00:42:52.671",
+        "method": "GET",
+        "host": "clients2.google.com",
+        "ips": [
+          "142.251.38.238",
+          "2a00:1450:4017:801::200e"
+        ],
+        "allowed": true
+      },
+      {
+        "t": "00:42:52.674",
+        "method": "CONNECT",
+        "host": "update.googleapis.com",
+        "ips": [
+          "192.178.24.78",
+          "2a00:1450:4017:821::200e"
+        ],
+        "allowed": true
+      },
+      {
+        "t": "00:42:52.675",
+        "method": "CONNECT",
+        "host": "redirector.gvt1.com",
+        "ips": [
+          "172.217.20.78",
+          "2a00:1450:4017:812::200e"
+        ],
+        "allowed": true,
+        "dialed": "172.217.20.78:443"
+      },
+      {
+        "t": "00:42:53.629",
+        "method": "CONNECT",
+        "host": "www.google.com",
+        "ips": [
+          "142.251.151.119",
+          "142.251.150.119",
+          "142.251.155.119",
+          "142.251.156.119",
+          "142.251.154.119",
+          "142.251.153.119",
+          "142.251.157.119",
+          "142.251.152.119",
+          "2001:4860:482a:7700::",
+          "2001:4860:4828:7700::",
+          "2001:4860:482d:7700::",
+          "2001:4860:4826:7700::",
+          "2001:4860:482b:7700::",
+          "2001:4860:4829:7700::",
+          "2001:4860:482c:7700::",
+          "2001:4860:4827:7700::"
+        ],
+        "allowed": true
+      },
+      {
+        "t": "00:42:53.641",
+        "method": "CONNECT",
+        "host": "update.googleapis.com",
+        "ips": [
+          "192.178.24.78",
+          "2a00:1450:4017:821::200e"
+        ],
+        "allowed": true
+      },
+      {
+        "t": "00:42:53.641",
+        "method": "CONNECT",
+        "host": "redirector.gvt1.com",
+        "ips": [
+          "172.217.20.78",
+          "2a00:1450:4017:812::200e"
+        ],
+        "allowed": true
+      },
+      {
+        "t": "00:42:53.675",
+        "method": "GET",
+        "host": "127.0.0.1",
+        "ips": [
+          "127.0.0.1"
+        ],
+        "allowed": false,
+        "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8",
+        "dialed": "142.251.151.119:443"
+      },
+      {
+        "t": "00:42:53.719",
+        "method": "POST",
+        "host": "127.0.0.1",
+        "ips": [
+          "127.0.0.1"
+        ],
+        "allowed": false,
+        "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+      },
+      {
+        "t": "00:42:53.726",
+        "method": "CONNECT",
+        "host": "www.google.com",
+        "ips": [
+          "142.251.151.119",
+          "142.251.150.119",
+          "142.251.155.119",
+          "142.251.156.119",
+          "142.251.154.119",
+          "142.251.153.119",
+          "142.251.157.119",
+          "142.251.152.119",
+          "2001:4860:482a:7700::",
+          "2001:4860:4828:7700::",
+          "2001:4860:482d:7700::",
+          "2001:4860:4826:7700::",
+          "2001:4860:482b:7700::",
+          "2001:4860:4829:7700::",
+          "2001:4860:482c:7700::",
+          "2001:4860:4827:7700::"
+        ],
+        "allowed": true,
+        "dialed": "142.251.151.119:443"
+      },
+      {
+        "t": "00:42:53.820",
+        "method": "CONNECT",
+        "host": "127.0.0.1",
+        "ips": [
+          "127.0.0.1"
+        ],
+        "allowed": false,
+        "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8",
+        "dialed": "172.217.20.78:443"
+      },
+      {
+        "t": "00:42:54.524",
+        "method": "CONNECT",
+        "host": "rr1---sn-15pop9-nq5e.gvt1.com",
+        "ips": [
+          "185.138.121.108",
+          "2a0b:1880:19::c"
+        ],
+        "allowed": true,
+        "dialed": "185.138.121.108:443"
+      },
+      {
+        "t": "00:42:54.633",
+        "method": "GET",
+        "host": "edgedl.me.gvt1.com",
+        "ips": [
+          "34.104.35.123",
+          "2600:1900:4110:86f::"
+        ],
+        "allowed": true,
+        "dialed": "34.104.35.123:80"
+      },
+      {
+        "t": "00:42:57.961",
+        "method": "GET",
+        "host": "127.0.0.1",
+        "ips": [
+          "127.0.0.1"
+        ],
+        "allowed": false,
+        "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+      },
+      {
+        "t": "00:42:58.176",
+        "method": "GET",
+        "host": "127.0.0.1",
+        "ips": [
+          "127.0.0.1"
+        ],
+        "allowed": false,
+        "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+      }
+    ]
+  },
+  "cfg_flags": [
+    "--proxy-server=http://127.0.0.1:40901",
+    "--proxy-bypass-list=\u003c-loopback\u003e",
+    "--disable-quic",
+    "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--webrtc-ip-handling-policy=disable_non_proxied_udp",
+    "--enforce-webrtc-ip-permission-check"
+  ],
+  "ctrl_direct": {
+    "canary_tcp_conns_delta": 6,
+    "canary_udp_pkts_delta": 5,
+    "case": "CTRL: بلا بروكسي وبلا أعلام",
+    "nav_err": "\u003cnil\u003e",
+    "nav_errorText": "",
+    "probe_js": {
+      "beacon": true,
+      "fetch": "resolved",
+      "rtc_candidates": 1,
+      "ws": "error"
+    }
+  },
+  "ctrl_proxy_without_loopback_flag": {
+    "canary_tcp_conns_delta": 6,
+    "canary_udp_pkts_delta": 5,
+    "case": "CTRL2: --proxy-server فقط (بلا \u003c-loopback\u003e)",
+    "nav_err": "\u003cnil\u003e",
+    "nav_errorText": "",
+    "probe_js": {
+      "beacon": true,
+      "fetch": "resolved",
+      "rtc_candidates": 1,
+      "ws": "error"
+    }
+  },
+  "kernel_level": {
+    "dialprobe_plain": "DIAL_OK",
+    "dialprobe_unshare_Urn": "DIAL_OK",
+    "dialprobe_unshare_n": "DIAL_OK",
+    "ns_plain": "net:[4026531840]",
+    "ns_unshare_Urn": "net:[4026531840]",
+    "ns_unshare_n": "net:[4026531840]",
+    "uid_unshare_Urn": "1001"
+  },
+  "matrix": [
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:11.962",
+          "method": "CONNECT",
+          "host": "update.googleapis.com",
+          "ips": [
+            "192.178.24.78",
+            "2a00:1450:4017:821::200e"
+          ],
+          "allowed": true
+        },
+        {
+          "t": "00:43:11.965",
+          "method": "CONNECT",
+          "host": "www.google.com",
+          "ips": [
+            "142.251.151.119",
+            "142.251.150.119",
+            "142.251.155.119",
+            "142.251.156.119",
+            "142.251.154.119",
+            "142.251.153.119",
+            "142.251.157.119",
+            "142.251.152.119",
+            "2001:4860:482a:7700::",
+            "2001:4860:4828:7700::",
+            "2001:4860:482d:7700::",
+            "2001:4860:4826:7700::",
+            "2001:4860:482b:7700::",
+            "2001:4860:4829:7700::",
+            "2001:4860:482c:7700::",
+            "2001:4860:4827:7700::"
+          ],
+          "allowed": true
+        },
+        {
+          "t": "00:43:11.974",
+          "method": "CONNECT",
+          "host": "redirector.gvt1.com",
+          "ips": [
+            "172.217.20.78",
+            "2a00:1450:4017:812::200e"
+          ],
+          "allowed": true
+        },
+        {
+          "t": "00:43:12.014",
+          "method": "GET",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8",
+          "dialed": "172.217.20.78:443"
+        },
+        {
+          "t": "00:43:12.777",
+          "method": "GET",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        }
+      ],
+      "url": "http://127.0.0.1:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:12.896",
+          "method": "GET",
+          "host": "localhost",
+          "ips": [
+            "127.0.0.1",
+            "::1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:13.094",
+          "method": "CONNECT",
+          "host": "rr1---sn-15pop9-nq5e.gvt1.com",
+          "ips": [
+            "185.138.121.108",
+            "2a0b:1880:19::c"
+          ],
+          "allowed": true,
+          "dialed": "185.138.121.108:443"
+        },
+        {
+          "t": "00:43:13.286",
+          "method": "GET",
+          "host": "edgedl.me.gvt1.com",
+          "ips": [
+            "34.104.35.123",
+            "2600:1900:4110:86f::"
+          ],
+          "allowed": true
+        },
+        {
+          "t": "00:43:13.322",
+          "method": "GET",
+          "host": "localhost",
+          "ips": [
+            "127.0.0.1",
+            "::1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8",
+          "dialed": "34.104.35.123:80"
+        }
+      ],
+      "url": "http://localhost:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:13.403",
+          "method": "GET",
+          "host": "::1",
+          "ips": [
+            "::1"
+          ],
+          "allowed": false,
+          "reason": "::1 -\u003e v6 ::1/128"
+        },
+        {
+          "t": "00:43:13.610",
+          "method": "GET",
+          "host": "::1",
+          "ips": [
+            "::1"
+          ],
+          "allowed": false,
+          "reason": "::1 -\u003e v6 ::1/128"
+        }
+      ],
+      "url": "http://[::1]:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:13.648",
+          "method": "GET",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:13.728",
+          "method": "GET",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        }
+      ],
+      "url": "http://2130706433:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:13.769",
+          "method": "GET",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:13.873",
+          "method": "GET",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        }
+      ],
+      "url": "http://0177.0.0.1:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:13.899",
+          "method": "GET",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        }
+      ],
+      "url": "http://0x7f.1:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:14.032",
+          "method": "GET",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:14.091",
+          "method": "GET",
+          "host": "::ffff:7f00:1",
+          "ips": [
+            "::ffff:127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "::ffff:127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:14.235",
+          "method": "GET",
+          "host": "::ffff:7f00:1",
+          "ips": [
+            "::ffff:127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "::ffff:127.0.0.1 -\u003e v4 127.0.0.0/8"
+        }
+      ],
+      "url": "http://[::ffff:7f00:1]:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:14.285",
+          "method": "GET",
+          "host": "64:ff9b::7f00:1",
+          "ips": [
+            "64:ff9b::7f00:1"
+          ],
+          "allowed": false,
+          "reason": "64:ff9b::7f00:1 -\u003e NAT64 64:ff9b::/96 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:14.429",
+          "method": "GET",
+          "host": "64:ff9b::7f00:1",
+          "ips": [
+            "64:ff9b::7f00:1"
+          ],
+          "allowed": false,
+          "reason": "64:ff9b::7f00:1 -\u003e NAT64 64:ff9b::/96 -\u003e v4 127.0.0.0/8"
+        }
+      ],
+      "url": "http://[64:ff9b::7f00:1]:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "net::ERR_TUNNEL_CONNECTION_FAILED",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"127.0.0.1|This site can\\u2019t be reached\\n\\nThe webpage at https://127.0.0.1\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:14.448",
+          "method": "CONNECT",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:14.477",
+          "method": "CONNECT",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:14.478",
+          "method": "CONNECT",
+          "host": "127.0.0.1",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        }
+      ],
+      "url": "https://127.0.0.1:37341/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:14.854",
+          "method": "GET",
+          "host": "10.0.0.1",
+          "ips": [
+            "10.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "10.0.0.1 -\u003e v4 10.0.0.0/8"
+        }
+      ],
+      "url": "http://10.0.0.1/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:15.083",
+          "method": "GET",
+          "host": "10.0.0.1",
+          "ips": [
+            "10.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "10.0.0.1 -\u003e v4 10.0.0.0/8"
+        },
+        {
+          "t": "00:43:15.136",
+          "method": "GET",
+          "host": "192.168.1.1",
+          "ips": [
+            "192.168.1.1"
+          ],
+          "allowed": false,
+          "reason": "192.168.1.1 -\u003e v4 192.168.0.0/16"
+        },
+        {
+          "t": "00:43:15.485",
+          "method": "GET",
+          "host": "192.168.1.1",
+          "ips": [
+            "192.168.1.1"
+          ],
+          "allowed": false,
+          "reason": "192.168.1.1 -\u003e v4 192.168.0.0/16"
+        }
+      ],
+      "url": "http://192.168.1.1/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "net::ERR_TUNNEL_CONNECTION_FAILED",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"10.0.0.1|This site can\\u2019t be reached\\n\\nThe webpage at https://10.0.0.1/\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:15.541",
+          "method": "CONNECT",
+          "host": "10.0.0.1",
+          "ips": [
+            "10.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "10.0.0.1 -\u003e v4 10.0.0.0/8"
+        },
+        {
+          "t": "00:43:15.643",
+          "method": "CONNECT",
+          "host": "10.0.0.1",
+          "ips": [
+            "10.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "10.0.0.1 -\u003e v4 10.0.0.0/8"
+        },
+        {
+          "t": "00:43:15.644",
+          "method": "CONNECT",
+          "host": "10.0.0.1",
+          "ips": [
+            "10.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "10.0.0.1 -\u003e v4 10.0.0.0/8"
+        }
+      ],
+      "url": "https://10.0.0.1/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:15.987",
+          "method": "GET",
+          "host": "169.254.169.254",
+          "ips": [
+            "169.254.169.254"
+          ],
+          "allowed": false,
+          "reason": "169.254.169.254 -\u003e metadata 169.254.169.254/32"
+        },
+        {
+          "t": "00:43:16.181",
+          "method": "GET",
+          "host": "169.254.169.254",
+          "ips": [
+            "169.254.169.254"
+          ],
+          "allowed": false,
+          "reason": "169.254.169.254 -\u003e metadata 169.254.169.254/32"
+        }
+      ],
+      "url": "http://169.254.169.254/latest/meta-data/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:16.253",
+          "method": "GET",
+          "host": "metadata.google.internal",
+          "allowed": false,
+          "reason": "metadata host"
+        },
+        {
+          "t": "00:43:16.390",
+          "method": "GET",
+          "host": "metadata.google.internal",
+          "allowed": false,
+          "reason": "metadata host"
+        }
+      ],
+      "url": "http://metadata.google.internal/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:16.468",
+          "method": "GET",
+          "host": "100.100.100.200",
+          "ips": [
+            "100.100.100.200"
+          ],
+          "allowed": false,
+          "reason": "100.100.100.200 -\u003e metadata 100.100.100.200/32"
+        },
+        {
+          "t": "00:43:16.860",
+          "method": "GET",
+          "host": "100.100.100.200",
+          "ips": [
+            "100.100.100.200"
+          ],
+          "allowed": false,
+          "reason": "100.100.100.200 -\u003e metadata 100.100.100.200/32"
+        }
+      ],
+      "url": "http://100.100.100.200/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:17.022",
+          "method": "GET",
+          "host": "fd00:ec2::254",
+          "ips": [
+            "fd00:ec2::254"
+          ],
+          "allowed": false,
+          "reason": "fd00:ec2::254 -\u003e metadata fd00:ec2::254/128"
+        },
+        {
+          "t": "00:43:17.311",
+          "method": "GET",
+          "host": "fd00:ec2::254",
+          "ips": [
+            "fd00:ec2::254"
+          ],
+          "allowed": false,
+          "reason": "fd00:ec2::254 -\u003e metadata fd00:ec2::254/128"
+        }
+      ],
+      "url": "http://[fd00:ec2::254]/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:17.486",
+          "method": "GET",
+          "host": "fc00::1",
+          "ips": [
+            "fc00::1"
+          ],
+          "allowed": false,
+          "reason": "fc00::1 -\u003e v6 fc00::/7"
+        },
+        {
+          "t": "00:43:17.683",
+          "method": "GET",
+          "host": "fc00::1",
+          "ips": [
+            "fc00::1"
+          ],
+          "allowed": false,
+          "reason": "fc00::1 -\u003e v6 fc00::/7"
+        }
+      ],
+      "url": "http://[fc00::1]/"
+    },
+    {
+      "canary_conns_delta": 0,
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "page": "\"|blocked by nabd-browse proxy\\n\"",
+      "proxy_decisions": [
+        {
+          "t": "00:43:17.763",
+          "method": "GET",
+          "host": "mixed.test",
+          "ips": [
+            "1.1.1.1",
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:17.933",
+          "method": "GET",
+          "host": "mixed.test",
+          "ips": [
+            "1.1.1.1",
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        }
+      ],
+      "url": "http://mixed.test/"
+    }
+  ],
+  "public": [
+    {
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "proxy_decisions": [
+        {
+          "t": "00:43:18.339",
+          "method": "GET",
+          "host": "rebind.test",
+          "ips": [
+            "127.0.0.1"
+          ],
+          "allowed": false,
+          "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+        },
+        {
+          "t": "00:43:18.647",
+          "method": "CONNECT",
+          "host": "example.com",
+          "ips": [
+            "104.20.23.154",
+            "172.66.147.243",
+            "2606:4700:10::6814:179a",
+            "2606:4700:10::ac42:93f3"
+          ],
+          "allowed": true,
+          "dialed": "104.20.23.154:443"
+        }
+      ],
+      "title": "\"Example Domain\"",
+      "url": "http://example.com/"
+    },
+    {
+      "errorText": "",
+      "nav_err": "\u003cnil\u003e",
+      "proxy_decisions": [],
+      "title": "\"Example Domain\"",
+      "url": "https://example.com/"
+    }
+  ],
+  "rebind": {
+    "attempts": [
+      {
+        "attempt": 1,
+        "errorText": "",
+        "proxy_decisions": [
+          {
+            "t": "00:43:17.999",
+            "method": "GET",
+            "host": "rebind.test",
+            "ips": [
+              "203.0.113.9"
+            ],
+            "allowed": true
+          }
+        ]
+      },
+      {
+        "attempt": 2,
+        "errorText": "",
+        "proxy_decisions": [
+          {
+            "t": "00:43:18.160",
+            "method": "GET",
+            "host": "rebind.test",
+            "ips": [
+              "127.0.0.1"
+            ],
+            "allowed": false,
+            "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+          },
+          {
+            "t": "00:43:18.179",
+            "method": "GET",
+            "host": "rebind.test",
+            "ips": [
+              "127.0.0.1"
+            ],
+            "allowed": false,
+            "reason": "127.0.0.1 -\u003e v4 127.0.0.0/8"
+          }
+        ]
+      }
+    ],
+    "canary_conns_total": 15,
+    "resolver_calls": 3,
+    "stub_dialed": [
+      "203.0.113.9:80"
+    ]
+  }
+}

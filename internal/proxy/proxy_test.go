@@ -1,0 +1,405 @@
+package proxy
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type stubResolver struct {
+	mu     sync.Mutex
+	calls  map[string]int
+	answer func(host string, n int) ([]netip.Addr, error)
+}
+
+func (r *stubResolver) LookupNetIP(ctx context.Context, network, host string) ([]netip.Addr, error) {
+	r.mu.Lock()
+	if r.calls == nil {
+		r.calls = map[string]int{}
+	}
+	r.calls[host]++
+	n := r.calls[host]
+	r.mu.Unlock()
+	return r.answer(host, n)
+}
+
+func (r *stubResolver) total() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t := 0
+	for _, n := range r.calls {
+		t += n
+	}
+	return t
+}
+
+type dialLog struct {
+	mu    sync.Mutex
+	dials []string
+	// target: العنوان الفعلي الذي تتصل به الاختبارات بدل الـ IP المُتحقَّق منه
+	target func() string
+	err    error
+}
+
+func (d *dialLog) Dial(ctx context.Context, ip netip.Addr, port string) (net.Conn, error) {
+	d.mu.Lock()
+	d.dials = append(d.dials, net.JoinHostPort(ip.String(), port))
+	d.mu.Unlock()
+	if d.err != nil {
+		return nil, d.err
+	}
+	return net.Dial("tcp", d.target())
+}
+
+func (d *dialLog) list() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]string(nil), d.dials...)
+}
+
+func ip(s string) []netip.Addr { return []netip.Addr{netip.MustParseAddr(s)} }
+
+func newTestProxy(t *testing.T, res *stubResolver, dl *dialLog) *Proxy {
+	t.Helper()
+	p, err := New(Config{Resolver: res, Dialer: dl.Dial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	return p
+}
+
+func client(p *Proxy) *http.Client {
+	u, _ := url.Parse("http://" + p.Addr())
+	return &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true}, Timeout: 10 * time.Second}
+}
+
+func get(t *testing.T, c *http.Client, u string) (int, string) {
+	t.Helper()
+	resp, err := c.Get(u)
+	if err != nil {
+		t.Fatalf("GET %s: %v", u, err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
+}
+
+func upstream(t *testing.T) *httptest.Server {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/redir" {
+			http.Redirect(w, r, "http://127.0.0.1:8080/secret", http.StatusFound)
+			return
+		}
+		fmt.Fprint(w, "hello "+r.Header.Get("Proxy-Authorization")+r.Header.Get("Proxy-Connection"))
+	}))
+	t.Cleanup(s.Close)
+	return s
+}
+
+func TestAllowedPublicIsDialedByVerifiedIP(t *testing.T) {
+	up := upstream(t)
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
+	p := newTestProxy(t, res, dl)
+	code, body := get(t, client(p), "http://site.test/hello")
+	if code != 200 || body != "hello " {
+		t.Fatalf("got %d %q (hop-by-hop proxy headers must be stripped)", code, body)
+	}
+	if got := dl.list(); len(got) != 1 || got[0] != "203.0.113.9:80" {
+		t.Fatalf("dials = %v", got)
+	}
+	if res.total() != 1 {
+		t.Fatalf("resolver calls = %d, want 1", res.total())
+	}
+	ds := p.Decisions()
+	if len(ds) != 1 || !ds[0].Allowed || ds[0].Dialed != "203.0.113.9:80" {
+		t.Fatalf("decisions = %+v", ds)
+	}
+}
+
+func TestBlockedDestinationsNeverDial(t *testing.T) {
+	if loopbackAllowedForTests {
+		t.Skip("nbrowse_testloopback build")
+	}
+	answers := map[string][]netip.Addr{
+		"loop.test":   ip("127.0.0.1"),
+		"loop6.test":  ip("::1"),
+		"priv.test":   ip("10.0.0.5"),
+		"meta.test":   ip("169.254.169.254"),
+		"nat64.test":  ip("64:ff9b::7f00:1"),
+		"nat64l.test": ip("64:ff9b:1::808:808"),
+		"mapped.test": ip("::ffff:127.0.0.1"),
+		"ula.test":    ip("fc00::1"),
+		"mixed.test":  {netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("127.0.0.1")},
+		"mixed6.test": {netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("fd00::1")},
+	}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return answers[h], nil }}
+	dl := &dialLog{target: func() string { return "127.0.0.1:1" }}
+	p := newTestProxy(t, res, dl)
+	c := client(p)
+	for h := range answers {
+		if code, _ := get(t, c, "http://"+h+"/"); code != http.StatusForbidden {
+			t.Errorf("%s: status %d, want 403", h, code)
+		}
+	}
+	if n := len(dl.list()); n != 0 {
+		t.Fatalf("blocked destinations were dialed: %v", dl.list())
+	}
+}
+
+func TestLiteralAndNumericHostsBlockedWithoutResolving(t *testing.T) {
+	if loopbackAllowedForTests {
+		t.Skip("nbrowse_testloopback build")
+	}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("1.1.1.1"), nil }}
+	dl := &dialLog{target: func() string { return "127.0.0.1:1" }}
+	p := newTestProxy(t, res, dl)
+	c := client(p)
+	for _, h := range []string{
+		"127.0.0.1", "[::1]", "10.0.0.1", "192.168.1.1", "169.254.169.254", "100.100.100.200",
+		"[fd00:ec2::254]", "[::ffff:7f00:1]", "[64:ff9b::7f00:1]", "[64:ff9b:1::1]",
+		"2130706433", "0177.0.0.1", "0x7f.1", "127.1", "metadata.google.internal", "metadata",
+	} {
+		if code, _ := get(t, c, "http://"+h+"/"); code != http.StatusForbidden {
+			t.Errorf("%s: status %d, want 403", h, code)
+		}
+	}
+	if res.total() != 0 {
+		t.Errorf("literal/numeric/metadata hosts must not reach the resolver, calls=%d", res.total())
+	}
+	if len(dl.list()) != 0 {
+		t.Errorf("dialed: %v", dl.list())
+	}
+}
+
+// DNS rebinding: الإجابة الأولى عامة، والثانية loopback. يجب الاتصال بالإجابة المُتحقَّق منها
+// وحدها، وحل واحد لكل طلب، ورفض الطلب الذي تتغير إجابته إلى عنوان محجوب.
+func TestDNSRebindingIsPinned(t *testing.T) {
+	if loopbackAllowedForTests {
+		t.Skip("nbrowse_testloopback build")
+	}
+	up := upstream(t)
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) {
+		if n == 1 {
+			return ip("203.0.113.9"), nil
+		}
+		return ip("127.0.0.1"), nil
+	}}
+	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
+	p := newTestProxy(t, res, dl)
+	c := client(p)
+	if code, _ := get(t, c, "http://rebind.test/"); code != 200 {
+		t.Fatalf("first request status %d", code)
+	}
+	if code, _ := get(t, c, "http://rebind.test/"); code != http.StatusForbidden {
+		t.Fatalf("second request status %d, want 403", code)
+	}
+	if got := dl.list(); len(got) != 1 || got[0] != "203.0.113.9:80" {
+		t.Fatalf("dials = %v, want only the verified public IP", got)
+	}
+	if res.total() != 2 {
+		t.Fatalf("resolver calls = %d, want exactly one per request", res.total())
+	}
+}
+
+func TestRedirectToLoopbackIsBlocked(t *testing.T) {
+	if loopbackAllowedForTests {
+		t.Skip("nbrowse_testloopback build")
+	}
+	up := upstream(t)
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
+	p := newTestProxy(t, res, dl)
+	// العميل يتبع إعادة التوجيه افتراضياً؛ الطلب الثاني إلى 127.0.0.1 يجب أن يُرفض.
+	code, _ := get(t, client(p), "http://site.test/redir")
+	if code != http.StatusForbidden {
+		t.Fatalf("status after redirect = %d, want 403", code)
+	}
+	if len(dl.list()) != 1 {
+		t.Fatalf("dials = %v, want exactly 1 (the first hop)", dl.list())
+	}
+}
+
+func rawConnect(t *testing.T, p *Proxy, target string) (net.Conn, *bufio.Reader, string) {
+	t.Helper()
+	c, err := net.Dial("tcp", p.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", target, target)
+	br := bufio.NewReader(c)
+	line, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read status: %v", err)
+	}
+	return c, br, strings.TrimSpace(line)
+}
+
+func TestConnectTunnelAllowedAndBlocked(t *testing.T) {
+	echo, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { echo.Close() })
+	go func() {
+		for {
+			c, err := echo.Accept()
+			if err != nil {
+				return
+			}
+			go func() { io.Copy(c, c); c.Close() }()
+		}
+	}()
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	dl := &dialLog{target: func() string { return echo.Addr().String() }}
+	p := newTestProxy(t, res, dl)
+
+	c, br, status := rawConnect(t, p, "site.test:443")
+	if !strings.Contains(status, "200") {
+		t.Fatalf("status = %q", status)
+	}
+	br.ReadString('\n') // السطر الفارغ بعد الاستجابة
+	fmt.Fprint(c, "ping")
+	buf := make([]byte, 4)
+	if _, err := io.ReadFull(br, buf); err != nil || string(buf) != "ping" {
+		t.Fatalf("echo through tunnel: %q %v", buf, err)
+	}
+	if got := dl.list(); len(got) != 1 || got[0] != "203.0.113.9:443" {
+		t.Fatalf("dials = %v", got)
+	}
+
+	if loopbackAllowedForTests {
+		return
+	}
+	for _, target := range []string{"127.0.0.1:443", "[::1]:443", "10.0.0.1:443", "169.254.169.254:80", "[64:ff9b:1::1]:443", "2130706433:443"} {
+		_, _, st := rawConnect(t, p, target)
+		if !strings.Contains(st, "403") {
+			t.Errorf("CONNECT %s: %q, want 403", target, st)
+		}
+	}
+	if _, _, st := rawConnect(t, p, "site.test:0"); !strings.Contains(st, "403") {
+		t.Errorf("invalid port: %q, want 403", st)
+	}
+	if len(dl.list()) != 1 {
+		t.Fatalf("blocked CONNECT targets were dialed: %v", dl.list())
+	}
+}
+
+func TestFailureModes(t *testing.T) {
+	t.Run("resolver error is blocked", func(t *testing.T) {
+		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return nil, errors.New("nxdomain") }}
+		dl := &dialLog{target: func() string { return "127.0.0.1:1" }}
+		p := newTestProxy(t, res, dl)
+		if code, _ := get(t, client(p), "http://nx.test/"); code != http.StatusForbidden {
+			t.Fatalf("status %d", code)
+		}
+		if len(dl.list()) != 0 {
+			t.Fatal("dialed after resolver error")
+		}
+	})
+	t.Run("empty answer is blocked", func(t *testing.T) {
+		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return nil, nil }}
+		dl := &dialLog{target: func() string { return "127.0.0.1:1" }}
+		p := newTestProxy(t, res, dl)
+		if code, _ := get(t, client(p), "http://empty.test/"); code != http.StatusForbidden {
+			t.Fatalf("status %d", code)
+		}
+	})
+	t.Run("dial failure is 502 not 403", func(t *testing.T) {
+		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+		dl := &dialLog{err: errors.New("refused")}
+		p := newTestProxy(t, res, dl)
+		if code, _ := get(t, client(p), "http://down.test/"); code != http.StatusBadGateway {
+			t.Fatalf("status %d, want 502", code)
+		}
+		ds := p.Decisions()
+		if len(ds) != 1 || !ds[0].Allowed || ds[0].Dialed != "" {
+			t.Fatalf("decisions %+v", ds)
+		}
+	})
+	t.Run("non-proxy request is 400", func(t *testing.T) {
+		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+		p := newTestProxy(t, res, &dialLog{target: func() string { return "127.0.0.1:1" }})
+		resp, err := http.Get("http://" + p.Addr() + "/direct")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("status %d", resp.StatusCode)
+		}
+	})
+	t.Run("on-decision callback", func(t *testing.T) {
+		var mu sync.Mutex
+		var seen []Decision
+		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("10.1.1.1"), nil }}
+		p, err := New(Config{Resolver: res, Dialer: (&dialLog{}).Dial, OnDecision: func(d Decision) { mu.Lock(); seen = append(seen, d); mu.Unlock() }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		get(t, client(p), "http://x.test/")
+		mu.Lock()
+		defer mu.Unlock()
+		if len(seen) != 1 || seen[0].Allowed || seen[0].Reason == "" {
+			t.Fatalf("seen %+v", seen)
+		}
+	})
+	t.Run("decision log is bounded", func(t *testing.T) {
+		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("10.1.1.1"), nil }}
+		p, _ := New(Config{Resolver: res, Dialer: (&dialLog{}).Dial, MaxDecisions: 3})
+		defer p.Close()
+		c := client(p)
+		for i := 0; i < 8; i++ {
+			get(t, c, fmt.Sprintf("http://h%d.test/", i))
+		}
+		if n := len(p.Decisions()); n != 3 {
+			t.Fatalf("retained %d, want 3", n)
+		}
+	})
+}
+
+func TestCloseClosesTunnelsAndListener(t *testing.T) {
+	echo, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer echo.Close()
+	go func() {
+		for {
+			c, err := echo.Accept()
+			if err != nil {
+				return
+			}
+			go func() { io.Copy(io.Discard, c); c.Close() }()
+		}
+	}()
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	dl := &dialLog{target: func() string { return echo.Addr().String() }}
+	p, _ := New(Config{Resolver: res, Dialer: dl.Dial})
+	c, br, st := rawConnect(t, p, "site.test:443")
+	if !strings.Contains(st, "200") {
+		t.Fatal(st)
+	}
+	br.ReadString('\n')
+	p.Close()
+	c.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := br.ReadByte(); err == nil {
+		t.Fatal("tunnel should be closed after Close")
+	}
+	if _, err := net.DialTimeout("tcp", p.Addr(), time.Second); err == nil {
+		t.Fatal("listener should be closed")
+	}
+}

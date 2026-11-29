@@ -1,0 +1,166 @@
+{
+  "cases": {
+    "C0_control_GET_same_origin": {
+      "nav_err": "\u003cnil\u003e",
+      "nav_errorText": "",
+      "server_A_GET_/page": 1
+    },
+    "C1_form_POST_navigation": {
+      "expected": 0,
+      "server_A_POST_/submit_hits": 0
+    },
+    "C2_fetch_POST_cross_origin": {
+      "expected": 0,
+      "js_result": "\"rejected: Failed to fetch\"",
+      "server_B_POST_/api-post_hits": 0
+    },
+    "C3_sendBeacon_POST_cross_origin": {
+      "expected": 0,
+      "js_returned": "true",
+      "server_B_POST_/beacon_hits": 0
+    },
+    "C4_redirect_cross_origin": {
+      "expected_B_hits": 0,
+      "nav_err": "\u003cnil\u003e",
+      "nav_errorText": "net::ERR_BLOCKED_BY_CLIENT",
+      "server_A_GET_/redir-cross_hits": 1,
+      "server_B_GET_/landing-from-redirect_hits": 0
+    },
+    "C5_redirect_same_origin_allowed": {
+      "expected_ok_hits": 1,
+      "nav_err": "\u003cnil\u003e",
+      "nav_errorText": "",
+      "server_A_GET_/ok_hits": 1
+    },
+    "C6_fetch_GET_cross_origin_not_blocked_by_method_rule": {
+      "js_result": "\"resolved\"",
+      "server_B_GET_/api-get_hits": 1
+    }
+  },
+  "note": "خادمان على 127.0.0.1 بمنفذين مختلفين = أصلان مختلفان؛ بلا بروكسي (اختبار نقل فقط)",
+  "origin_A": "http://127.0.0.1:43147",
+  "origin_B": "http://127.0.0.1:38553",
+  "paused_events": [
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/page",
+      "Type": "Document",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/favicon.ico",
+      "Type": "Other",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "POST",
+      "URL": "http://127.0.0.1:43147/submit",
+      "Type": "Document",
+      "Verdict": "failRequest(BlockedByClient)",
+      "Why": "method POST",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/page",
+      "Type": "Document",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/favicon.ico",
+      "Type": "Other",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "POST",
+      "URL": "http://127.0.0.1:38553/api-post",
+      "Type": "XHR",
+      "Verdict": "failRequest(BlockedByClient)",
+      "Why": "method POST",
+      "Redirected": false
+    },
+    {
+      "Method": "POST",
+      "URL": "http://127.0.0.1:38553/beacon",
+      "Type": "Ping",
+      "Verdict": "failRequest(BlockedByClient)",
+      "Why": "method POST",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/redir-cross",
+      "Type": "Document",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:38553/landing-from-redirect",
+      "Type": "Document",
+      "Verdict": "failRequest(BlockedByClient)",
+      "Why": "cross-origin redirect http://127.0.0.1:43147 -\u003e http://127.0.0.1:38553",
+      "Redirected": true
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/redir-same",
+      "Type": "Document",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/ok",
+      "Type": "Document",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": true
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/page",
+      "Type": "Document",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/favicon.ico",
+      "Type": "Other",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:38553/api-get",
+      "Type": "XHR",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    },
+    {
+      "Method": "GET",
+      "URL": "http://127.0.0.1:43147/favicon.ico",
+      "Type": "Other",
+      "Verdict": "continueRequest",
+      "Why": "",
+      "Redirected": false
+    }
+  ],
+  "verdict_blocked_as_expected": true
+}

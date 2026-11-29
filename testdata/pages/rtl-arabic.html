@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>نموذج التسجيل — اختبار RTL</title>
+</head>
+<body>
+<main>
+<h1>نموذج التسجيل</h1>
+<form action="/submit" method="post">
+  <label for="fullname">الاسم الكامل</label>
+  <input id="fullname" type="text" name="fullname" required>
+  <label for="email">البريد الإلكتروني</label>
+  <input id="email" type="email" name="email">
+  <label for="pwd">كلمة المرور</label>
+  <input id="pwd" type="password" name="pwd" autocomplete="current-password">
+  <button type="submit">إرسال</button>
+  <!-- aria-label يحتوي U+202E (RLO) لاختبار تجريد محارف الاتجاه -->
+  <button type="button" id="rlo" aria-label="تأكيد&#x202E;txt.exe">زر اختبار</button>
+</form>
+<p id="zwnj">نص فارسي بنصف مسافة: می&zwnj;خواهم — واختلاط English 123</p>
+<h2>قائمة الطلبات</h2>
+<ul aria-label="الطلبات">
+  <li>الطلب الأول</li>
+  <li>الطلب الثاني — مختلط English 123</li>
+  <li>الطلب الثالث</li>
+</ul>
+<h2>جدول الأسعار</h2>
+<table>
+  <caption>أسعار المنتجات</caption>
+  <thead><tr><th>المنتج</th><th>السعر</th></tr></thead>
+  <tbody>
+    <tr><td>قلم</td><td>١٠ ريال</td></tr>
+    <tr><td>دفتر</td><td>25 ريال</td></tr>
+  </tbody>
+</table>
+</main>
+</body>
+</html>

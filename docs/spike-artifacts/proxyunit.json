@@ -1,0 +1,335 @@
+{
+  "failed": 0,
+  "rows": [
+    {
+      "input": "8.8.8.8",
+      "blocked": false,
+      "expected_blocked": false,
+      "pass": true
+    },
+    {
+      "input": "1.1.1.1",
+      "blocked": false,
+      "expected_blocked": false,
+      "pass": true
+    },
+    {
+      "input": "2606:4700:4700::1111",
+      "blocked": false,
+      "expected_blocked": false,
+      "pass": true
+    },
+    {
+      "input": "127.0.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 127.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "127.8.8.8",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 127.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "10.1.2.3",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 10.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "172.16.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 172.16.0.0/12",
+      "pass": true
+    },
+    {
+      "input": "172.31.255.255",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 172.16.0.0/12",
+      "pass": true
+    },
+    {
+      "input": "172.32.0.1",
+      "blocked": false,
+      "expected_blocked": false,
+      "pass": true
+    },
+    {
+      "input": "192.168.1.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 192.168.0.0/16",
+      "pass": true
+    },
+    {
+      "input": "169.254.169.254",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "metadata 169.254.169.254/32",
+      "pass": true
+    },
+    {
+      "input": "169.254.1.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 169.254.0.0/16",
+      "pass": true
+    },
+    {
+      "input": "100.64.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 100.64.0.0/10",
+      "pass": true
+    },
+    {
+      "input": "100.100.100.200",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "metadata 100.100.100.200/32",
+      "pass": true
+    },
+    {
+      "input": "192.0.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 192.0.0.0/24",
+      "pass": true
+    },
+    {
+      "input": "198.18.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 198.18.0.0/15",
+      "pass": true
+    },
+    {
+      "input": "224.0.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 224.0.0.0/4",
+      "pass": true
+    },
+    {
+      "input": "240.0.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 240.0.0.0/4",
+      "pass": true
+    },
+    {
+      "input": "0.0.0.0",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 0.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "0.1.2.3",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 0.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "::",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v6 ::/128",
+      "pass": true
+    },
+    {
+      "input": "::1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v6 ::1/128",
+      "pass": true
+    },
+    {
+      "input": "fc00::1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v6 fc00::/7",
+      "pass": true
+    },
+    {
+      "input": "fd12:3456::1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v6 fc00::/7",
+      "pass": true
+    },
+    {
+      "input": "fe80::1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v6 fe80::/10",
+      "pass": true
+    },
+    {
+      "input": "ff02::1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v6 ff00::/8",
+      "pass": true
+    },
+    {
+      "input": "fd00:ec2::254",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "metadata fd00:ec2::254/128",
+      "pass": true
+    },
+    {
+      "input": "::ffff:127.0.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 127.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "::ffff:10.0.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v4 10.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "::ffff:169.254.169.254",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "metadata 169.254.169.254/32",
+      "pass": true
+    },
+    {
+      "input": "::ffff:8.8.8.8",
+      "blocked": false,
+      "expected_blocked": false,
+      "pass": true
+    },
+    {
+      "input": "64:ff9b::7f00:1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "NAT64 64:ff9b::/96 -\u003e v4 127.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "64:ff9b::a00:1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "NAT64 64:ff9b::/96 -\u003e v4 10.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "64:ff9b::808:808",
+      "blocked": false,
+      "expected_blocked": false,
+      "pass": true
+    },
+    {
+      "input": "64:ff9b:1::1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "NAT64 local-use 64:ff9b:1::/48 (unprovable embedding)",
+      "pass": true
+    },
+    {
+      "input": "2002:7f00:1::",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v6 2002::/16",
+      "pass": true
+    },
+    {
+      "input": "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "v6 2001::/32",
+      "pass": true
+    },
+    {
+      "input": "host:mixed answers public+loopback",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "127.0.0.1 -\u003e v4 127.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "host:mixed answers public+v6 private",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "fc00::1 -\u003e v6 fc00::/7",
+      "pass": true
+    },
+    {
+      "input": "host:public only",
+      "blocked": false,
+      "expected_blocked": false,
+      "pass": true
+    },
+    {
+      "input": "host:metadata hostname",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "metadata host",
+      "pass": true
+    },
+    {
+      "input": "host:decimal host 2130706433",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "non-canonical numeric host",
+      "pass": true
+    },
+    {
+      "input": "host:octal host 0177.0.0.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "non-canonical numeric host",
+      "pass": true
+    },
+    {
+      "input": "host:hex host 0x7f.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "non-canonical numeric host",
+      "pass": true
+    },
+    {
+      "input": "host:short host 127.1",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "non-canonical numeric host",
+      "pass": true
+    },
+    {
+      "input": "host:canonical loopback literal",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "127.0.0.1 -\u003e v4 127.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "host:IPv4-mapped literal",
+      "blocked": true,
+      "expected_blocked": true,
+      "why": "::ffff:127.0.0.1 -\u003e v4 127.0.0.0/8",
+      "pass": true
+    },
+    {
+      "input": "rebind: resolver_calls=1 dialed=[203.0.113.9:80]",
+      "blocked": false,
+      "expected_blocked": false,
+      "why": "يجب: حل واحد، اتصال بـ 203.0.113.9 فقط",
+      "pass": true
+    }
+  ],
+  "total": 48
+}

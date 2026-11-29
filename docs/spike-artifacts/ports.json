@@ -1,0 +1,16 @@
+{
+  "baseline_open_v4": null,
+  "baseline_open_v6": null,
+  "control_new_open_v4": [
+    43123
+  ],
+  "control_new_open_v6": null,
+  "control_stderr_has_DevTools_listening": true,
+  "method": "TCP connect scan 1-65535 على 127.0.0.1 و::1 قبل/بعد الإطلاق (لأن /proc/net/tcp غير مقروء ولا يوجد ss)",
+  "pipe_fds_of_browser_proc": "26",
+  "pipe_getVersion": "{\"protocolVersion\":\"1.3\",\"product\":\"Chrome/157.0.8103.78\",\"revision\":\"@4b3d0dabb8250b6f152d2d85d79e7706e309d087\",\"userAgent\":\"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/157.0.0.0 Safari/537.36\",\"jsVersion\":\"15.7.112.43\"}",
+  "pipe_getVersion_ms": 1427,
+  "pipe_new_open_v4": null,
+  "pipe_new_open_v6": null,
+  "pipe_stderr_has_DevTools_listening": false
+}
