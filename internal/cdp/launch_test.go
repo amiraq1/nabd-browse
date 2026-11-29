@@ -1,0 +1,136 @@
+package cdp
+
+import (
+	"context"
+	"errors"
+	"os"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestStartCleansTempDirOnPipeFailure(t *testing.T) {
+	orig := pipeFn
+	t.Cleanup(func() { pipeFn = orig })
+
+	for _, failOn := range []int{1, 2} {
+		tmp, err := os.MkdirTemp("", "nabd-profile-test-*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		pipeFn = func() (*os.File, *os.File, error) {
+			calls++
+			if calls == failOn {
+				return nil, nil, errors.New("injected pipe failure")
+			}
+			return os.Pipe()
+		}
+		_, err = start(context.Background(), Options{ExecPath: "nonexistent-chrome", ProbeNoProxy: true}, []string{"--headless=new"}, tmp, tmp)
+		if err == nil {
+			t.Fatalf("failOn=%d: expected error", failOn)
+		}
+		if _, statErr := os.Stat(tmp); !os.IsNotExist(statErr) {
+			os.RemoveAll(tmp)
+			t.Fatalf("failOn=%d: temp profile dir leaked: %v", failOn, statErr)
+		}
+	}
+}
+
+func TestCloseDoesNotKillAfterProcessExited(t *testing.T) {
+	c, _ := newFake(t, ConnOptions{})
+	exited := make(chan struct{})
+	close(exited) // Simulates a process already reaped by cmd.Wait().
+
+	killed := false
+	b := &Browser{
+		Conn:   c,
+		exited: exited,
+		killPG: func(int) { killed = true },
+	}
+	if err := b.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if killed {
+		t.Fatal("killPG must not be called after exited channel is closed")
+	}
+}
+
+func TestNavigateTimeoutAndSanitizedErrors(t *testing.T) {
+	t.Run("no deadline uses DefaultTimeout and strips query", func(t *testing.T) {
+		c, f := newFake(t, ConnOptions{DefaultTimeout: 100 * time.Millisecond})
+		b := &Browser{Conn: c, exited: make(chan struct{})}
+		p := &Page{b: b, TargetID: "T1", SessionID: "S1"}
+		go func() {
+			m := f.req()
+			f.reply(m.ID, map[string]any{}) // Never sends Page.loadEventFired.
+		}()
+		err := p.Navigate(context.Background(), "https://user:pass@example.com/login?token=secret123#frag")
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want DeadlineExceeded", err)
+		}
+		for _, secret := range []string{"token=secret123", "user:pass", "/login", "#frag"} {
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("error leaked URL detail %q: %v", secret, err)
+			}
+		}
+	})
+
+	t.Run("NavError strips query and credentials", func(t *testing.T) {
+		c, f := newFake(t, ConnOptions{})
+		b := &Browser{Conn: c, exited: make(chan struct{})}
+		p := &Page{b: b, TargetID: "T1", SessionID: "S1"}
+		go func() {
+			m := f.req()
+			f.reply(m.ID, map[string]any{"errorText": "net::ERR_BLOCKED_BY_CLIENT"})
+		}()
+		err := p.Navigate(context.Background(), "https://alice:hunter2@example.com/pay?card=4111")
+		var ne *NavError
+		if !errors.As(err, &ne) {
+			t.Fatalf("err = %v, want *NavError", err)
+		}
+		for _, secret := range []string{"hunter2", "card=4111", "/pay"} {
+			if strings.Contains(err.Error(), secret) {
+				t.Errorf("NavError leaked %q: %v", secret, err)
+			}
+		}
+	})
+
+	t.Run("dropped load event wakes Navigate instead of hanging", func(t *testing.T) {
+		c, f := newFake(t, ConnOptions{EventBuffer: 1, DefaultTimeout: 5 * time.Second})
+		b := &Browser{Conn: c, exited: make(chan struct{})}
+		p := &Page{b: b, TargetID: "T1", SessionID: "S1"}
+		go func() {
+			m := f.req()
+			for i := 0; i < 5; i++ {
+				f.send(map[string]any{"method": "Page.loadEventFired", "sessionId": "OTHER"})
+			}
+			f.reply(m.ID, map[string]any{})
+		}()
+		start := time.Now()
+		err := p.Navigate(context.Background(), "https://example.com/")
+		if err == nil || !strings.Contains(err.Error(), "dropped") {
+			t.Fatalf("err = %v, want dropped-event error", err)
+		}
+		if time.Since(start) > 2*time.Second {
+			t.Fatalf("Navigate took too long on dropped event: %v", time.Since(start))
+		}
+	})
+
+	t.Run("Eval exception does not leak raw page exception", func(t *testing.T) {
+		c, f := newFake(t, ConnOptions{})
+		b := &Browser{Conn: c, exited: make(chan struct{})}
+		p := &Page{b: b, TargetID: "T1", SessionID: "S1"}
+		go func() {
+			m := f.req()
+			f.reply(m.ID, map[string]any{"exceptionDetails": map[string]any{"text": "SECRET_PAGE_INJECTION"}})
+		}()
+		_, err := p.Eval(context.Background(), "1+1")
+		if !errors.Is(err, ErrEvalException) {
+			t.Fatalf("err = %v, want ErrEvalException", err)
+		}
+		if strings.Contains(err.Error(), "SECRET_PAGE_INJECTION") {
+			t.Fatalf("Eval leaked raw exception details: %v", err)
+		}
+	})
+}

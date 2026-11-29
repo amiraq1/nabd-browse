@@ -2,6 +2,8 @@ package proxy
 
 import (
 	"context"
+	"crypto/subtle"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -45,6 +47,11 @@ type Config struct {
 	ResolveTimeout time.Duration // default 5s
 	DialTimeout    time.Duration // default 10s
 	MaxDecisions   int           // retained decisions, default 10000
+	// AuthToken, when non-empty, requires HTTP Basic Proxy-Authorization whose
+	// password matches AuthToken (constant-time) on every HTTP and CONNECT
+	// request. Optional only until CDP Fetch.authRequired wiring lands;
+	// production sessions must set a per-session random token.
+	AuthToken string
 }
 
 // Proxy is a local HTTP/CONNECT proxy that enforces the SSRF policy.
@@ -58,6 +65,19 @@ type Proxy struct {
 	decisions []Decision
 	conns     map[net.Conn]struct{}
 	closed    bool
+}
+
+type methodCtxKey struct{}
+
+func withMethod(ctx context.Context, method string) context.Context {
+	return context.WithValue(ctx, methodCtxKey{}, method)
+}
+
+func methodFrom(ctx context.Context) string {
+	if m, ok := ctx.Value(methodCtxKey{}).(string); ok && m != "" {
+		return m
+	}
+	return http.MethodGet
 }
 
 // New starts a proxy listening on 127.0.0.1 with a random port.
@@ -91,7 +111,7 @@ func New(cfg Config) (*Proxy, error) {
 			if err != nil {
 				return nil, err
 			}
-			return p.connect(ctx, "GET", host, port)
+			return p.connect(ctx, methodFrom(ctx), host, port)
 		},
 		DisableKeepAlives:  true,
 		DisableCompression: true,
@@ -157,13 +177,15 @@ func (p *Proxy) untrack(c net.Conn) {
 }
 
 // verify resolves host exactly once and checks every address. Any blocked
-// address rejects the whole request. Literal IPs are not resolved.
-func (p *Proxy) verify(ctx context.Context, method, host, port string) ([]netip.Addr, error) {
+// address rejects the whole request and records the decision immediately.
+// Literal IPs are not resolved. On success, the caller records the decision
+// once dialing completes (or fails) so Dialed is populated accurately.
+func (p *Proxy) verify(ctx context.Context, method, host, port string) ([]netip.Addr, Decision, error) {
 	d := Decision{Method: method, Host: host, Port: port}
-	reject := func(reason string) ([]netip.Addr, error) {
+	reject := func(reason string) ([]netip.Addr, Decision, error) {
 		d.Reason = reason
 		p.record(d)
-		return nil, fmt.Errorf("%w: %s", ErrBlocked, reason)
+		return nil, d, fmt.Errorf("%w: %s", ErrBlocked, reason)
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return reject("invalid port")
@@ -201,13 +223,12 @@ func (p *Proxy) verify(ctx context.Context, method, host, port string) ([]netip.
 		}
 	}
 	d.Allowed = true
-	p.record(d)
-	return addrs, nil
+	return addrs, d, nil
 }
 
 // connect verifies and then dials the verified IP itself (DNS pinning).
 func (p *Proxy) connect(ctx context.Context, method, host, port string) (net.Conn, error) {
-	addrs, err := p.verify(ctx, method, host, port)
+	addrs, d, err := p.verify(ctx, method, host, port)
 	if err != nil {
 		return nil, err
 	}
@@ -217,18 +238,13 @@ func (p *Proxy) connect(ctx context.Context, method, host, port string) (net.Con
 		c, err := p.cfg.Dialer(dctx, a.Unmap(), port)
 		cancel()
 		if err == nil {
-			p.mu.Lock()
-			for i := len(p.decisions) - 1; i >= 0; i-- {
-				if p.decisions[i].Allowed && p.decisions[i].Dialed == "" && p.decisions[i].Host == host && p.decisions[i].Port == port {
-					p.decisions[i].Dialed = net.JoinHostPort(a.Unmap().String(), port)
-					break
-				}
-			}
-			p.mu.Unlock()
+			d.Dialed = net.JoinHostPort(a.Unmap().String(), port)
+			p.record(d)
 			return c, nil
 		}
 		last = err
 	}
+	p.record(d)
 	return nil, fmt.Errorf("dial failed: %w", last)
 }
 
@@ -240,9 +256,49 @@ func deny(w http.ResponseWriter, err error) {
 	http.Error(w, "upstream connection failed", http.StatusBadGateway)
 }
 
-var hopByHop = []string{"Proxy-Connection", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Upgrade", "Keep-Alive"}
+var hopByHop = []string{
+	"Connection", "Keep-Alive", "Proxy-Connection", "Proxy-Authenticate",
+	"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade",
+}
+
+func stripHopByHop(h http.Header) {
+	for _, conn := range h.Values("Connection") {
+		for _, tok := range strings.Split(conn, ",") {
+			if name := strings.TrimSpace(tok); name != "" {
+				h.Del(name)
+			}
+		}
+	}
+	for _, name := range hopByHop {
+		h.Del(name)
+	}
+}
+
+func (p *Proxy) authorized(r *http.Request) bool {
+	if p.cfg.AuthToken == "" {
+		return true
+	}
+	hdr := r.Header.Get("Proxy-Authorization")
+	if len(hdr) <= len("Basic ") || !strings.EqualFold(hdr[:len("Basic ")], "Basic ") {
+		return false
+	}
+	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(hdr[len("Basic "):]))
+	if err != nil {
+		return false
+	}
+	_, pass, ok := strings.Cut(string(raw), ":")
+	if !ok {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(pass), []byte(p.cfg.AuthToken)) == 1
+}
 
 func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
+	if !p.authorized(r) {
+		w.Header().Set("Proxy-Authenticate", `Basic realm="nabd-browse"`)
+		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
+		return
+	}
 	if r.Method == http.MethodConnect {
 		p.handleConnect(w, r)
 		return
@@ -251,17 +307,16 @@ func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "absolute http URL required", http.StatusBadRequest)
 		return
 	}
-	out := r.Clone(r.Context())
+	out := r.Clone(withMethod(r.Context(), r.Method))
 	out.RequestURI = ""
-	for _, h := range hopByHop {
-		out.Header.Del(h)
-	}
+	stripHopByHop(out.Header)
 	resp, err := p.tr.RoundTrip(out)
 	if err != nil {
 		deny(w, err)
 		return
 	}
 	defer resp.Body.Close()
+	stripHopByHop(resp.Header)
 	for k, v := range resp.Header {
 		w.Header()[k] = v
 	}
@@ -291,22 +346,46 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 		up.Close()
 		return
 	}
-	if !p.track(c) || !p.track(up) {
+	if !p.track(c) {
 		c.Close()
 		up.Close()
 		return
 	}
-	c.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n"))
+	if !p.track(up) {
+		p.untrack(c)
+		c.Close()
+		up.Close()
+		return
+	}
+	cleanup := func() {
+		c.Close()
+		up.Close()
+		p.untrack(c)
+		p.untrack(up)
+	}
+	if _, err := c.Write([]byte("HTTP/1.1 200 Connection established\r\n\r\n")); err != nil {
+		cleanup()
+		return
+	}
 	if n := rw.Reader.Buffered(); n > 0 {
 		buf := make([]byte, n)
-		rw.Reader.Read(buf)
-		up.Write(buf)
+		if _, err := io.ReadFull(rw.Reader, buf); err != nil {
+			cleanup()
+			return
+		}
+		if _, err := up.Write(buf); err != nil {
+			cleanup()
+			return
+		}
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	pipe := func(dst, src net.Conn) {
 		defer wg.Done()
-		io.Copy(dst, src)
+		if _, err := io.Copy(dst, src); err != nil {
+			dst.Close()
+			return
+		}
 		if tc, ok := dst.(interface{ CloseWrite() error }); ok {
 			tc.CloseWrite()
 		} else {
@@ -317,9 +396,6 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	go pipe(c, up)
 	go func() {
 		wg.Wait()
-		c.Close()
-		up.Close()
-		p.untrack(c)
-		p.untrack(up)
+		cleanup()
 	}()
 }

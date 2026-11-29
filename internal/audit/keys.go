@@ -64,7 +64,11 @@ func SaveKeys(path string, k Keys) error {
 	if err := k.validate(); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := checkDirPerm(dir); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
@@ -73,20 +77,25 @@ func SaveKeys(path string, k Keys) error {
 	}
 	b, _ := json.Marshal(keyFile{KID: k.KID, Chain: hex.EncodeToString(k.Chain), Value: hex.EncodeToString(k.Value)})
 	_, werr := f.Write(append(b, '\n'))
+	if werr == nil {
+		werr = f.Sync()
+	}
 	if cerr := f.Close(); werr == nil {
 		werr = cerr
 	}
-	return werr
+	if werr != nil {
+		return werr
+	}
+	return syncDir(dir)
 }
 
 // LoadKeys reads a key file, refusing group/world-accessible files.
 func LoadKeys(path string) (Keys, error) {
-	st, err := os.Stat(path)
-	if err != nil {
+	if err := checkDirPerm(filepath.Dir(path)); err != nil {
 		return Keys{}, err
 	}
-	if st.Mode().Perm()&0o077 != 0 {
-		return Keys{}, fmt.Errorf("%w: %s has mode %v", ErrKeyPermissions, path, st.Mode().Perm())
+	if err := checkFilePerm(path); err != nil {
+		return Keys{}, err
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -116,6 +125,9 @@ func LoadOrCreateKeys(path string) (Keys, error) {
 		return Keys{}, err
 	}
 	if err := SaveKeys(path, k); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return LoadKeys(path)
+		}
 		return Keys{}, err
 	}
 	return k, nil
@@ -130,11 +142,11 @@ func lenPrefixed(h interface{ Write([]byte) (int, error) }, parts ...string) {
 	}
 }
 
-// valueTag = HMAC-SHA256(k_value, "nbrowse/fill/v1" ‖ len-prefixed(session_id, fingerprint, value)).
-func (k Keys) valueTag(sessionID, fingerprint, value string) string {
+// valueTag = HMAC-SHA256(k_value, "nbrowse/fill/v1" ‖ len-prefixed(session_id, fingerprint, ref, value)).
+func (k Keys) valueTag(sessionID, fingerprint string, ref int, value string) string {
 	h := hmac.New(sha256.New, k.Value)
 	h.Write([]byte("nbrowse/fill/v1\x00"))
-	lenPrefixed(h, sessionID, fingerprint, value)
+	lenPrefixed(h, sessionID, fingerprint, fmt.Sprint(ref), value)
 	return hex.EncodeToString(h.Sum(nil))
 }
 

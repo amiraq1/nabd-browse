@@ -30,16 +30,22 @@ const probeUDPJS = `(async()=>{
   pc.createDataChannel('x');
   await pc.setLocalDescription(await pc.createOffer());
   await new Promise(r=>setTimeout(r,3500));
+  const state=pc.iceGatheringState;
   pc.close();
-  return {udp_attempted:true};
+  return {udp_attempted:typeof state==='string'&&state!=='',gathering_state:state};
  }catch(e){return {udp_attempted:false,error:String(e)}}
 })()`
 
-// Probe implements Prober.
-func (p ChromeProber) Probe(ctx context.Context, t Target) error {
-	o := p.Options
+func probeOptions(o cdp.Options) cdp.Options {
 	o.ProbeNoProxy = true
 	o.ProxyAddr = ""
+	o.UserDataDir = ""
+	return o
+}
+
+// Probe implements Prober.
+func (p ChromeProber) Probe(ctx context.Context, t Target) error {
+	o := probeOptions(p.Options)
 	at := p.AttemptTimeout
 	if at <= 0 {
 		at = 10 * time.Second

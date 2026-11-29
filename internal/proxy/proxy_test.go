@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -401,5 +402,164 @@ func TestCloseClosesTunnelsAndListener(t *testing.T) {
 	}
 	if _, err := net.DialTimeout("tcp", p.Addr(), time.Second); err == nil {
 		t.Fatal("listener should be closed")
+	}
+}
+
+func TestProxyAuth(t *testing.T) {
+	up := upstream(t)
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
+	const token = "s3cr3t-session-token"
+	p, err := New(Config{Resolver: res, Dialer: dl.Dial, AuthToken: token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+
+	// 1. HTTP without auth -> 407 + Proxy-Authenticate; never dials upstream.
+	code, _ := get(t, client(p), "http://site.test/hello")
+	if code != http.StatusProxyAuthRequired {
+		t.Fatalf("HTTP without auth status = %d, want 407", code)
+	}
+
+	// 2. HTTP with wrong auth -> 407.
+	badProxyURL, _ := url.Parse("http://nabd:wrong@" + p.Addr())
+	badClient := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(badProxyURL), DisableKeepAlives: true}, Timeout: 5 * time.Second}
+	if code, _ = get(t, badClient, "http://site.test/hello"); code != http.StatusProxyAuthRequired {
+		t.Fatalf("HTTP with wrong auth status = %d, want 407", code)
+	}
+
+	// 3. CONNECT without auth and with wrong auth -> 407.
+	_, _, st := rawConnect(t, p, "site.test:443")
+	if !strings.Contains(st, "407") {
+		t.Fatalf("CONNECT without auth status = %q, want 407", st)
+	}
+	if len(dl.list()) != 0 {
+		t.Fatalf("unauthenticated requests must not dial upstream: %v", dl.list())
+	}
+
+	// 4. HTTP with valid Basic auth -> 200, and Proxy-Authorization stripped upstream.
+	goodProxyURL, _ := url.Parse("http://nabd:" + token + "@" + p.Addr())
+	goodClient := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(goodProxyURL), DisableKeepAlives: true}, Timeout: 5 * time.Second}
+	code, body := get(t, goodClient, "http://site.test/hello")
+	if code != http.StatusOK || body != "hello " {
+		t.Fatalf("HTTP with valid auth = %d %q, want 200 %q", code, body, "hello ")
+	}
+
+	// 5. CONNECT with valid Basic auth -> 200.
+	c, err := net.Dial("tcp", p.Addr())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.SetDeadline(time.Now().Add(5 * time.Second))
+	creds := base64.StdEncoding.EncodeToString([]byte("nabd:" + token))
+	fmt.Fprintf(c, "CONNECT site.test:443 HTTP/1.1\r\nHost: site.test:443\r\nProxy-Authorization: Basic %s\r\n\r\n", creds)
+	line, err := bufio.NewReader(c).ReadString('\n')
+	if err != nil || !strings.Contains(line, "200") {
+		t.Fatalf("CONNECT with valid auth = %q %v", line, err)
+	}
+}
+
+func TestConcurrentPostDecisionsAccurate(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, r.Method)
+	}))
+	defer up.Close()
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
+
+	var mu sync.Mutex
+	var recorded []Decision
+	p, err := New(Config{
+		Resolver: res,
+		Dialer:   dl.Dial,
+		OnDecision: func(d Decision) {
+			mu.Lock()
+			recorded = append(recorded, d)
+			mu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+
+	const n = 12
+	var wg sync.WaitGroup
+	c := client(p)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			resp, err := c.Post("http://site.test/submit", "text/plain", strings.NewReader("x=1"))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+		}()
+	}
+	wg.Wait()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(recorded) != n {
+		t.Fatalf("OnDecision calls = %d, want %d", len(recorded), n)
+	}
+	for i, d := range recorded {
+		if d.Method != http.MethodPost {
+			t.Errorf("decision[%d].Method = %q, want POST", i, d.Method)
+		}
+		if d.Dialed != "203.0.113.9:80" {
+			t.Errorf("decision[%d].Dialed = %q, want 203.0.113.9:80", i, d.Dialed)
+		}
+	}
+}
+
+func TestHopByHopStrippedFromResponse(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func(c net.Conn) {
+				defer c.Close()
+				bufio.NewReader(c).ReadString('\n')
+				fmt.Fprint(c, "HTTP/1.1 200 OK\r\n"+
+					"Content-Length: 2\r\n"+
+					"Connection: Keep-Alive, X-Custom-Hop\r\n"+
+					"Keep-Alive: timeout=5\r\n"+
+					"Upgrade: h2c\r\n"+
+					"Proxy-Authenticate: Basic realm=\"evil\"\r\n"+
+					"Trailer: X-After\r\n"+
+					"X-Custom-Hop: secret-hop\r\n"+
+					"X-End-To-End: preserved\r\n"+
+					"\r\nok")
+			}(c)
+		}
+	}()
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	dl := &dialLog{target: func() string { return ln.Addr().String() }}
+	p := newTestProxy(t, res, dl)
+
+	resp, err := client(p).Get("http://site.test/headers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	for _, stripped := range []string{"Keep-Alive", "Upgrade", "Proxy-Authenticate", "Trailer", "X-Custom-Hop"} {
+		if v := resp.Header.Get(stripped); v != "" {
+			t.Errorf("hop-by-hop response header %s leaked: %q", stripped, v)
+		}
+	}
+	if got := resp.Header.Get("X-End-To-End"); got != "preserved" {
+		t.Errorf("X-End-To-End = %q, want preserved", got)
 	}
 }

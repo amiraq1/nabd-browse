@@ -57,6 +57,9 @@ func TestChromeProberWithoutConfinementIsUnenforced(t *testing.T) {
 	if rep.TCPHits < 1 {
 		t.Errorf("expected the engine to reach the TCP canary directly, hits=%d", rep.TCPHits)
 	}
+	if rep.UDPHits < 1 {
+		t.Errorf("expected the engine to reach the UDP canary directly, hits=%d", rep.UDPHits)
+	}
 }
 
 // ضمن `unshare -Urn`: على نواة حقيقية يجب أن يُثبت العزل (Enforced)؛ وداخل PRoot حيث unshare لا يعزل

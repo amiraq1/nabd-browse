@@ -206,11 +206,21 @@ func Open(cfg Config) (*Logger, error) {
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return nil, err
 	}
-	if st, err := os.Stat(cfg.Dir); err != nil || st.Mode().Perm()&0o022 != 0 {
-		return nil, fmt.Errorf("audit: log directory must not be group/world writable")
+	if err := checkDirPerm(cfg.Dir); err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(filepath.Dir(cfg.CheckpointPath), 0o700); err != nil {
 		return nil, err
+	}
+	if err := checkDirPerm(filepath.Dir(cfg.CheckpointPath)); err != nil {
+		return nil, err
+	}
+	if cfg.KeysPath != "" {
+		if _, err := os.Stat(filepath.Dir(cfg.KeysPath)); err == nil {
+			if err := checkDirPerm(filepath.Dir(cfg.KeysPath)); err != nil {
+				return nil, err
+			}
+		}
 	}
 	unlock, err := lockDir(filepath.Join(cfg.Dir, lockName))
 	if err != nil {
@@ -379,7 +389,7 @@ func (l *Logger) build(e Entry) (Record, error) {
 	}
 	for _, f := range e.Fields {
 		if f.Sensitivity == SensitivityNotSensitive {
-			r.ValueTags = append(r.ValueTags, ValueTag{Ref: f.Ref, KID: l.cfg.Keys.KID, Tag: l.cfg.Keys.valueTag(e.SessionID, e.Fingerprint, f.Value)})
+			r.ValueTags = append(r.ValueTags, ValueTag{Ref: f.Ref, KID: l.cfg.Keys.KID, Tag: l.cfg.Keys.valueTag(e.SessionID, e.Fingerprint, f.Ref, f.Value)})
 		} else { // حساس أو غير معروف: لا وسم ولا أي مشتق من القيمة أو طولها
 			r.ValueTags = append(r.ValueTags, ValueTag{Ref: f.Ref, Redacted: true})
 		}
@@ -494,11 +504,18 @@ func (l *Logger) checkpoint() error {
 	cp := checkpointFile{V: 1, KID: l.cfg.Keys.KID, Seq: l.lastSeq, MAC: l.lastMAC, TS: ts}
 	cp.CMA = l.cfg.Keys.checkpointMAC(cp.KID, cp.Seq, cp.MAC, cp.TS)
 	b, _ := json.Marshal(cp)
-	tmp := l.cfg.CheckpointPath + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	dir := filepath.Dir(l.cfg.CheckpointPath)
+	f, err := os.CreateTemp(dir, "."+filepath.Base(l.cfg.CheckpointPath)+".tmp-*")
 	if err != nil {
 		return err
 	}
+	tmp := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			os.Remove(tmp)
+		}
+	}()
 	if _, err := f.Write(append(b, '\n')); err != nil {
 		f.Close()
 		return err
@@ -511,6 +528,10 @@ func (l *Logger) checkpoint() error {
 		return err
 	}
 	if err := os.Rename(tmp, l.cfg.CheckpointPath); err != nil {
+		return err
+	}
+	cleanup = false
+	if err := syncDir(dir); err != nil {
 		return err
 	}
 	l.sinceCP = 0

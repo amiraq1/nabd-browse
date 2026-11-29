@@ -69,8 +69,9 @@ type reply struct {
 }
 
 type subscriber struct {
-	ch      chan Event
-	dropped atomic.Int64
+	ch         chan Event
+	dropNotify chan struct{}
+	dropped    atomic.Int64
 }
 
 // Conn is a CDP connection. It is safe for concurrent use.
@@ -185,6 +186,10 @@ func (c *Conn) dispatch(ev Event) {
 		case s.ch <- ev:
 		default:
 			s.dropped.Add(1)
+			select {
+			case s.dropNotify <- struct{}{}:
+			default:
+			}
 		}
 	}
 }
@@ -310,16 +315,24 @@ func (c *Conn) Call(ctx context.Context, sessionID, method string, params, resul
 // The channel is closed when the connection ends. When a subscriber falls
 // behind by more than ConnOptions.EventBuffer events, further events are dropped.
 func (c *Conn) Subscribe(method string) (<-chan Event, func()) {
-	s := &subscriber{ch: make(chan Event, c.opts.EventBuffer)}
+	ch, _, unsub := c.subscribe(method)
+	return ch, unsub
+}
+
+func (c *Conn) subscribe(method string) (<-chan Event, <-chan struct{}, func()) {
+	s := &subscriber{
+		ch:         make(chan Event, c.opts.EventBuffer),
+		dropNotify: make(chan struct{}, 1),
+	}
 	c.mu.Lock()
 	if c.err != nil {
 		c.mu.Unlock()
 		close(s.ch)
-		return s.ch, func() {}
+		return s.ch, s.dropNotify, func() {}
 	}
 	c.subs[method] = append(c.subs[method], s)
 	c.mu.Unlock()
-	return s.ch, func() {
+	return s.ch, s.dropNotify, func() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		l := c.subs[method]

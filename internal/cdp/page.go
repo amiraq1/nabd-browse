@@ -3,14 +3,35 @@ package cdp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
+	"strings"
 )
+
+// ErrEvalException is returned by Eval when JavaScript throws an exception
+// without exposing raw page exception text in the error string.
+var ErrEvalException = errors.New("cdp: eval exception")
 
 // Page is an attached page target (flattened session).
 type Page struct {
 	b         *Browser
 	TargetID  string
 	SessionID string
+}
+
+// sanitizeURLForError strips path, query, fragment and credentials from URLs
+// before placing them in errors or logs.
+func sanitizeURLForError(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		return "<invalid-url>"
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if u.Host == "" {
+		return scheme + ":..."
+	}
+	return scheme + "://" + strings.ToLower(u.Host)
 }
 
 // NewPage creates a blank page and attaches to it.
@@ -34,19 +55,25 @@ func (b *Browser) NewPage(ctx context.Context) (*Page, error) {
 	return p, nil
 }
 
-// Navigate loads url and waits for the load event. A navigation that the
+// Navigate loads rawURL and waits for the load event. A navigation that the
 // engine rejects (for example a proxy tunnel failure) returns NavError.
-func (p *Page) Navigate(ctx context.Context, url string) error {
-	ev, unsub := p.b.Subscribe("Page.loadEventFired")
+func (p *Page) Navigate(ctx context.Context, rawURL string) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, p.b.opts.DefaultTimeout)
+		defer cancel()
+	}
+	safeTarget := sanitizeURLForError(rawURL)
+	ev, dropped, unsub := p.b.subscribe("Page.loadEventFired")
 	defer unsub()
 	var r struct {
 		ErrorText string `json:"errorText"`
 	}
-	if err := p.b.Call(ctx, p.SessionID, "Page.navigate", map[string]any{"url": url}, &r); err != nil {
+	if err := p.b.Call(ctx, p.SessionID, "Page.navigate", map[string]any{"url": rawURL}, &r); err != nil {
 		return err
 	}
 	if r.ErrorText != "" {
-		return &NavError{URL: url, Text: r.ErrorText}
+		return &NavError{URL: safeTarget, Text: r.ErrorText}
 	}
 	for {
 		select {
@@ -57,8 +84,10 @@ func (p *Page) Navigate(ctx context.Context, url string) error {
 			if e.SessionID == p.SessionID {
 				return nil
 			}
+		case <-dropped:
+			return fmt.Errorf("cdp: navigate %s: load event dropped", safeTarget)
 		case <-ctx.Done():
-			return fmt.Errorf("cdp: navigate %s: %w", url, ctx.Err())
+			return fmt.Errorf("cdp: navigate %s: %w", safeTarget, ctx.Err())
 		}
 	}
 }
@@ -82,7 +111,7 @@ func (p *Page) Eval(ctx context.Context, expr string) (json.RawMessage, error) {
 		return nil, err
 	}
 	if len(r.Exception) > 0 {
-		return nil, fmt.Errorf("cdp: eval exception: %s", r.Exception)
+		return nil, ErrEvalException
 	}
 	return r.Result.Value, nil
 }

@@ -11,12 +11,17 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
-// ErrForbiddenFlag is returned when ExtraArgs tries to override a security flag.
-var ErrForbiddenFlag = errors.New("cdp: forbidden launch flag")
+var (
+	// ErrForbiddenFlag is returned when ExtraArgs tries to override a security flag.
+	ErrForbiddenFlag = errors.New("cdp: forbidden launch flag")
+	// ErrUnsupportedPlatform is returned when Launch is called on an OS without pipe support.
+	ErrUnsupportedPlatform = errors.New("cdp: pipe transport is only supported on unix")
+)
+
+var pipeFn = os.Pipe
 
 // Options configures Launch.
 type Options struct {
@@ -83,8 +88,9 @@ var forbiddenPrefixes = []string{
 
 func checkExtra(extra []string) error {
 	for _, a := range extra {
+		lower := strings.ToLower(a)
 		for _, p := range forbiddenPrefixes {
-			if strings.HasPrefix(a, p) {
+			if strings.HasPrefix(lower, p) {
 				return fmt.Errorf("%w: %s", ErrForbiddenFlag, a)
 			}
 		}
@@ -181,10 +187,14 @@ type Browser struct {
 	exited   chan struct{}
 	waitErr  error
 	closeOne sync.Once
+	killPG   func(int)
 }
 
 // Launch starts the engine and returns once it answers Browser.getVersion.
 func Launch(ctx context.Context, o Options) (*Browser, error) {
+	if !pipeLaunchSupported {
+		return nil, ErrUnsupportedPlatform
+	}
 	args, userDir, tmp, err := prepare(&o)
 	if err != nil {
 		return nil, err
@@ -215,29 +225,33 @@ func prepare(o *Options) (args []string, userDir, tmp string, err error) {
 
 // start is shared by Launch and tests that need a custom argument list.
 func start(ctx context.Context, o Options, args []string, userDir, tmp string) (*Browser, error) {
+	cleanTmp := tmp != ""
+	defer func() {
+		if cleanTmp {
+			os.RemoveAll(tmp)
+		}
+	}()
+
 	exe := o.ExecPath
 	if exe == "" {
 		var err error
 		if exe, err = FindEngine(); err != nil {
-			if tmp != "" {
-				os.RemoveAll(tmp)
-			}
 			return nil, err
 		}
 	}
 	argv := append(append([]string(nil), o.Prefix...), exe)
 	argv = append(argv, args...)
 	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	setProcessGroup(cmd)
 	stderr := &tailBuf{}
 	cmd.Stderr = stderr
 	cmd.WaitDelay = 3 * time.Second // لا يعلق Wait إن بقيت عمليات أبناء تحمل stderr
 
-	toChromeR, toChromeW, err := os.Pipe()
+	toChromeR, toChromeW, err := pipeFn()
 	if err != nil {
 		return nil, err
 	}
-	fromChromeR, fromChromeW, err := os.Pipe()
+	fromChromeR, fromChromeW, err := pipeFn()
 	if err != nil {
 		toChromeR.Close()
 		toChromeW.Close()
@@ -249,15 +263,18 @@ func start(ctx context.Context, o Options, args []string, userDir, tmp string) (
 		for _, f := range []*os.File{toChromeR, toChromeW, fromChromeR, fromChromeW} {
 			f.Close()
 		}
-		if tmp != "" {
-			os.RemoveAll(tmp)
-		}
 		return nil, fmt.Errorf("cdp: start engine: %w", err)
 	}
 	toChromeR.Close()
 	fromChromeW.Close()
 
-	b := &Browser{cmd: cmd, stderr: stderr, tmpDir: tmp, exited: make(chan struct{})}
+	b := &Browser{
+		cmd:    cmd,
+		stderr: stderr,
+		tmpDir: tmp,
+		exited: make(chan struct{}),
+		killPG: killProcessGroup,
+	}
 	b.Conn = NewConn(toChromeW, fromChromeR, o.Conn)
 	go func() {
 		b.waitErr = cmd.Wait()
@@ -279,6 +296,7 @@ func start(ctx context.Context, o Options, args []string, userDir, tmp string) (
 		b.Close()
 		return nil, fmt.Errorf("cdp: engine did not answer Browser.getVersion: %w; stderr: %s", err, tail)
 	}
+	cleanTmp = false
 	return b, nil
 }
 
@@ -307,18 +325,35 @@ func (b *Browser) StderrTail() string {
 	return s
 }
 
-// Close asks the engine to quit, then kills its whole process group, waits,
-// and removes the temporary profile. It is idempotent.
+// Close asks the engine to quit, then kills its whole process group if still
+// running, waits, and removes the temporary profile. It is idempotent.
 func (b *Browser) Close() error {
 	b.closeOne.Do(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		b.Conn.Call(ctx, "", "Browser.close", nil, nil)
-		cancel()
-		select {
-		case <-b.exited:
-		case <-time.After(2 * time.Second):
+		alreadyExited := func() bool {
+			select {
+			case <-b.exited:
+				return true
+			default:
+				return false
+			}
 		}
-		syscall.Kill(-b.cmd.Process.Pid, syscall.SIGKILL) // أي أبناء متبقين
+		if !alreadyExited() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			b.Conn.Call(ctx, "", "Browser.close", nil, nil)
+			cancel()
+			select {
+			case <-b.exited:
+			case <-time.After(2 * time.Second):
+			}
+			// Never signal a PID that cmd.Wait() has already reaped.
+			if !alreadyExited() && b.cmd != nil && b.cmd.Process != nil {
+				kill := b.killPG
+				if kill == nil {
+					kill = killProcessGroup
+				}
+				kill(b.cmd.Process.Pid)
+			}
+		}
 		<-b.exited
 		b.Conn.Close()
 		if b.tmpDir != "" {

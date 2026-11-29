@@ -98,3 +98,18 @@ func TestArgsRejectOverrides(t *testing.T) {
 		t.Errorf("--disable-gpu should be allowed: %v", err)
 	}
 }
+
+func TestArgsRejectOverridesCaseInsensitive(t *testing.T) {
+	for _, bad := range []string{
+		"--PROXY-SERVER=http://evil",
+		"--Proxy-Bypass-List=*",
+		"--NO-SANDBOX",
+		"--DISABLE-WEB-SECURITY",
+		"--Remote-Debugging-Port=9222",
+	} {
+		_, err := Args(Options{ProxyAddr: "127.0.0.1:1", ExtraArgs: []string{bad}}, "/p")
+		if !errors.Is(err, ErrForbiddenFlag) {
+			t.Errorf("%s: err = %v, want ErrForbiddenFlag", bad, err)
+		}
+	}
+}

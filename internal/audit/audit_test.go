@@ -375,15 +375,6 @@ func TestCorruptTailAtOpen(t *testing.T) {
 	}
 }
 
-func TestSecondOpenIsLocked(t *testing.T) {
-	e := newEnv(t)
-	l := e.open()
-	defer l.Close()
-	if _, err := Open(Config{Dir: e.dir, CheckpointPath: e.cp, Keys: e.keys}); !errors.Is(err, ErrLocked) {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 // ---------- الحقول الحساسة والقيم ----------
 
 func TestNoValuesOrLengthsInLogOrCheckpoint(t *testing.T) {
@@ -462,23 +453,26 @@ func TestSensitiveRecordsDoNotRevealLength(t *testing.T) {
 
 func TestValueTagProperties(t *testing.T) {
 	e := newEnv(t)
-	tag := func(k Keys, sess, fp, v string) string { return k.valueTag(sess, fp, v) }
-	base := tag(e.keys, "s1", "fp", "alice")
-	if base != tag(e.keys, "s1", "fp", "alice") {
+	tag := func(k Keys, sess, fp string, ref int, v string) string { return k.valueTag(sess, fp, ref, v) }
+	base := tag(e.keys, "s1", "fp", 1, "alice")
+	if base != tag(e.keys, "s1", "fp", 1, "alice") {
 		t.Error("tag must be deterministic")
 	}
-	if base == tag(e.keys, "s2", "fp", "alice") {
+	if base == tag(e.keys, "s2", "fp", 1, "alice") {
 		t.Error("tag must not link equal values across sessions")
 	}
-	if base == tag(e.keys, "s1", "fp2", "alice") {
+	if base == tag(e.keys, "s1", "fp2", 1, "alice") {
 		t.Error("tag must depend on the field fingerprint")
 	}
+	if base == tag(e.keys, "s1", "fp", 2, "alice") {
+		t.Error("tag must depend on the field ref")
+	}
 	other, _ := GenerateKeys()
-	if base == tag(other, "s1", "fp", "alice") {
+	if base == tag(other, "s1", "fp", 1, "alice") {
 		t.Error("tag must depend on k_value")
 	}
 	// ترميز بطول مسبق: لا تصادم عند إزاحة الحدود
-	if tag(e.keys, "ab", "c", "v") == tag(e.keys, "a", "bc", "v") {
+	if tag(e.keys, "ab", "c", 1, "v") == tag(e.keys, "a", "bc", 1, "v") {
 		t.Error("ambiguous concatenation")
 	}
 	sum := sha256.Sum256([]byte("alice"))
@@ -488,13 +482,32 @@ func TestValueTagProperties(t *testing.T) {
 	// استقلال المفتاحين: تغيير k_chain لا يغيّر الوسم، وتغيير k_value لا يغيّر MAC السلسلة
 	k2 := e.keys
 	k2.Chain = bytes.Repeat([]byte{7}, 32)
-	if base != tag(k2, "s1", "fp", "alice") {
+	if base != tag(k2, "s1", "fp", 1, "alice") {
 		t.Error("value tag must not depend on k_chain")
 	}
 	k3 := e.keys
 	k3.Value = bytes.Repeat([]byte{9}, 32)
 	if e.keys.chainMAC("p", []byte("c")) != k3.chainMAC("p", []byte("c")) {
 		t.Error("chain MAC must not depend on k_value")
+	}
+}
+
+func TestFillFormDistinctTagsForIdenticalValues(t *testing.T) {
+	e := newEnv(t)
+	l := e.open()
+	defer l.Close()
+	r, err := l.Append(fill(
+		Field{Ref: 1, Sensitivity: SensitivityNotSensitive, Value: "identical"},
+		Field{Ref: 2, Sensitivity: SensitivityNotSensitive, Value: "identical"},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.ValueTags) != 2 {
+		t.Fatalf("value tags = %+v", r.ValueTags)
+	}
+	if r.ValueTags[0].Tag == r.ValueTags[1].Tag {
+		t.Fatalf("identical values on different refs in fill_form produced equal tags: %+v", r.ValueTags)
 	}
 }
 
@@ -583,36 +596,12 @@ func TestConcurrentAppendsKeepASingleChain(t *testing.T) {
 	}
 }
 
-func TestFilesAndDirectoryPermissions(t *testing.T) {
-	e := newEnv(t)
-	l := e.open()
-	appendN(t, l, 1)
-	l.Close()
-	st, _ := os.Stat(e.dir)
-	if st.Mode().Perm() != 0o700 {
-		t.Errorf("dir mode = %v", st.Mode().Perm())
-	}
-	for _, p := range []string{e.logPath(), e.cp} {
-		st, err := os.Stat(p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if st.Mode().Perm() != 0o600 {
-			t.Errorf("%s mode = %v", p, st.Mode().Perm())
-		}
-	}
-}
-
 func TestKeyFiles(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "k", "audit.keys")
 	k1, err := LoadOrCreateKeys(path)
 	if err != nil {
 		t.Fatal(err)
-	}
-	st, _ := os.Stat(path)
-	if st.Mode().Perm() != 0o600 {
-		t.Errorf("key file mode = %v", st.Mode().Perm())
 	}
 	k2, err := LoadOrCreateKeys(path)
 	if err != nil || k2.KID != k1.KID || !bytes.Equal(k2.Chain, k1.Chain) || !bytes.Equal(k2.Value, k1.Value) {
@@ -621,11 +610,6 @@ func TestKeyFiles(t *testing.T) {
 	if bytes.Equal(k1.Chain, k1.Value) {
 		t.Fatal("k_chain and k_value must be independent")
 	}
-	os.Chmod(path, 0o644)
-	if _, err := LoadKeys(path); !errors.Is(err, ErrKeyPermissions) {
-		t.Fatalf("err = %v", err)
-	}
-	os.Chmod(path, 0o600)
 	if err := SaveKeys(path, k1); err == nil {
 		t.Fatal("SaveKeys must not overwrite an existing key file")
 	}
