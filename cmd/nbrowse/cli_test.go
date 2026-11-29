@@ -1,0 +1,223 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"go/parser"
+	"go/token"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	nabdbrowse "github.com/amiraq1/nabd-browse"
+	"github.com/amiraq1/nabd-browse/internal/audit"
+	"github.com/amiraq1/nabd-browse/internal/safety"
+)
+
+func TestExitCodes0To5Mapping(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"nil", nil, 0},
+		{"SNAPSHOT_TRUNCATED", safety.NewError(safety.ErrCodeSnapshotTruncated, "SNAPSHOT_TRUNCATED", "partial", "scroll", true, nil), 0},
+		{"usage", errors.New("bad usage"), 1},
+		{"SESSION_DEAD", safety.NewError(safety.ErrCodeSessionDead, "ENGINE_CRASH", "dead", "start", false, nil), 2},
+		{"NAV_TIMEOUT", safety.NewError(safety.ErrCodeNavTimeout, "NAV_TIMEOUT", "timeout", "goto", true, nil), 2},
+		{"NOT_INTERACTABLE", safety.NewError(safety.ErrCodeNotInteractable, "NOT_INTERACTABLE", "hidden", "scroll", true, nil), 2},
+		{"POLICY_DENIED", safety.NewPolicyDenied("DENY", "denied"), 3},
+		{"SSRF_BLOCKED", safety.NewSSRFBlocked("SSRF", "blocked"), 3},
+		{"APPROVAL_REQUIRED", safety.NewApprovalRequired("apr_1", "REQ", "approve", nil), 3},
+		{"APPROVAL_STALE", safety.NewApprovalStale("STALE", "stale"), 3},
+		{"STALE_REF", safety.NewError(safety.ErrCodeStaleRef, "STALE_REF", "stale ref", "snapshot", true, nil), 4},
+		{"UNKNOWN_OUTCOME", safety.NewError(safety.ErrCodeUnknownOutcome, "UNKNOWN_OUTCOME", "unknown", "resolve", false, nil), 5},
+	}
+	for _, tc := range cases {
+		if got := ExitCodeForError(tc.err); got != tc.want {
+			t.Errorf("%s: got exit %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestSessionSnapshotPrecedenceAndFillRules(t *testing.T) {
+	var sentOps []string
+	var sentPayloads []map[string]any
+	depsWithStub := func(env map[string]string, stdin string) (cliDeps, *bytes.Buffer, *bytes.Buffer) {
+		var out, errBuf bytes.Buffer
+		return cliDeps{
+			runDirFn:     func() (string, error) { return t.TempDir(), nil },
+			ensureDaemon: func(string, time.Duration) error { return nil },
+			sendIPC: func(sock, op string, payload any) (json.RawMessage, error) {
+				sentOps = append(sentOps, sock+":"+op)
+				b, _ := json.Marshal(payload)
+				var m map[string]any
+				_ = json.Unmarshal(b, &m)
+				sentPayloads = append(sentPayloads, m)
+				return json.RawMessage(`{"ok":true}`), nil
+			},
+			lookupEnv: func(k string) string { return env[k] },
+			stdin:     strings.NewReader(stdin),
+			stdout:    &out,
+			stderr:    &errBuf,
+		}, &out, &errBuf
+	}
+
+	// Missing --session & NBROWSE_SESSION -> exit 1.
+	d, _, errBuf := depsWithStub(map[string]string{}, "")
+	if code := runCLI(context.Background(), []string{"click", "--snapshot", "snap_1", "2"}, d); code != 1 {
+		t.Fatalf("missing session exit=%d, want 1 (%s)", code, errBuf.String())
+	}
+
+	// Missing --snapshot -> exit 1 (implicit snapshot forbidden).
+	d, _, errBuf = depsWithStub(map[string]string{"NBROWSE_SESSION": "s_env"}, "")
+	if code := runCLI(context.Background(), []string{"click", "2"}, d); code != 1 {
+		t.Fatalf("missing snapshot exit=%d, want 1 (%s)", code, errBuf.String())
+	}
+
+	// --session overrides NBROWSE_SESSION.
+	sentOps, sentPayloads = nil, nil
+	d, out, errBuf := depsWithStub(map[string]string{"NBROWSE_SESSION": "s_env"}, "")
+	if code := runCLI(context.Background(), []string{"click", "--session", "s_flag", "--snapshot", "snap_1", "2"}, d); code != 0 {
+		t.Fatalf("click exit=%d (%s)", code, errBuf.String())
+	}
+	if sentPayloads[0]["session_id"] != "s_flag" || !strings.Contains(out.String(), `"ok":true`) {
+		t.Fatalf("unexpected click payload/out: %+v / %s", sentPayloads[0], out.String())
+	}
+
+	// Inline fill value via CLI argument MUST be denied (exit 3) without calling daemon.
+	sentPayloads = nil
+	d, _, errBuf = depsWithStub(map[string]string{"NBROWSE_SESSION": "s_env"}, "")
+	if code := runCLI(context.Background(), []string{"fill", "--snapshot", "snap_1", "2", "mysecret"}, d); code != 3 {
+		t.Fatalf("inline fill exit=%d, want 3 (%s)", code, errBuf.String())
+	}
+	if len(sentPayloads) != 0 || strings.Contains(errBuf.String(), "mysecret") {
+		t.Fatalf("inline secret should not reach IPC or stderr: %s", errBuf.String())
+	}
+
+	// fill --stdin reads cleanly and passes value without printing it to stdout/stderr.
+	sentPayloads = nil
+	d, out, errBuf = depsWithStub(map[string]string{"NBROWSE_SESSION": "s_env"}, "TopSecretValue\n")
+	if code := runCLI(context.Background(), []string{"fill", "--snapshot", "snap_1", "--stdin", "2"}, d); code != 0 {
+		t.Fatalf("fill --stdin exit=%d (%s)", code, errBuf.String())
+	}
+	if sentPayloads[0]["value"] != "TopSecretValue" {
+		t.Fatalf("expected trimmed stdin secret in payload, got %+v", sentPayloads[0]["value"])
+	}
+	if strings.Contains(out.String(), "TopSecretValue") || strings.Contains(errBuf.String(), "TopSecretValue") {
+		t.Fatal("fill secret leaked to stdout/stderr")
+	}
+
+	// Aliases stop -> close, press-key -> press, approve/reject/resolve-unknown -> admin.sock.
+	sentOps = nil
+	d, _, _ = depsWithStub(map[string]string{"NBROWSE_SESSION": "s_env"}, "")
+	_ = runCLI(context.Background(), []string{"stop"}, d)
+	_ = runCLI(context.Background(), []string{"press-key", "--snapshot", "snap_1", "3", "Enter"}, d)
+	if !strings.HasSuffix(sentOps[0], ":close") || !strings.HasSuffix(sentOps[1], ":press") {
+		t.Fatalf("unexpected alias ops: %v", sentOps)
+	}
+}
+
+func TestApprovalSummaryFlatteningStripsControlAndANSI(t *testing.T) {
+	line := FormatApprovalPromptOneLine(
+		"click\r\nFAKE",
+		"https://evil.com/\x1b[31mred\x1b[0m",
+		"button\nrole",
+		"Pay \u202Enow\r\nALLOW",
+		"claim\x1b]0;title\x07\nnewline",
+		"apr_123",
+		"AB12CD",
+	)
+	if strings.ContainsAny(line, "\r\n\x1b\x07") || strings.ContainsRune(line, 0x202E) {
+		t.Fatalf("sanitized prompt still contains unsafe chars: %q", line)
+	}
+	if !strings.Contains(line, `challenge="AB12CD"`) || !strings.Contains(line, "agent_claim_unverified=") {
+		t.Fatalf("missing challenge or claim marker: %q", line)
+	}
+}
+
+func TestCLIAuditVerifyDoctorAndSkill(t *testing.T) {
+	base := t.TempDir()
+	logDir := filepath.Join(base, "logs")
+	cpPath := filepath.Join(base, "checkpoint.json")
+	keysPath := filepath.Join(base, "keys.json")
+
+	keys, err := audit.GenerateKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := audit.SaveKeys(keysPath, keys); err != nil {
+		t.Fatal(err)
+	}
+	logger, err := audit.Open(audit.Config{
+		Dir:            logDir,
+		CheckpointPath: cpPath,
+		KeysPath:       keysPath,
+		Keys:           keys,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := logger.Append(audit.Entry{
+		SessionID: "s_1", Action: "goto", URL: "https://example.com/", Decision: audit.DecisionAllow, Outcome: audit.OutcomeConfirmed,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, errBuf bytes.Buffer
+	deps := cliDeps{lookupEnv: func(string) string { return "" }, stdout: &out, stderr: &errBuf}
+	if code := runCLI(context.Background(), []string{"audit", "verify", "--dir", logDir, "--checkpoint", cpPath, "--keys", keysPath}, deps); code != 0 {
+		t.Fatalf("audit verify failed (%d): %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), `"ok":true`) {
+		t.Fatalf("expected ok:true, got %s", out.String())
+	}
+
+	// Doctor (--skip-egress keeps unit test fast without Chromium).
+	out.Reset()
+	errBuf.Reset()
+	if code := runCLI(context.Background(), []string{"doctor", "--skip-egress"}, deps); code != 0 {
+		t.Fatalf("doctor failed: %d %s", code, errBuf.String())
+	}
+	if !strings.Contains(out.String(), `"pipe_supported"`) {
+		t.Fatalf("unexpected doctor JSON: %s", out.String())
+	}
+
+	// Skill matches root embedded SKILL.md.
+	out.Reset()
+	if code := runCLI(context.Background(), []string{"skill"}, deps); code != 0 {
+		t.Fatalf("skill failed: %d", code)
+	}
+	if out.String() != nabdbrowse.SkillMarkdown() {
+		t.Fatal("nbrowse skill output does not match nabdbrowse.SkillMarkdown()")
+	}
+}
+
+func TestCLIDoesNotImportCDPSessionOrChromedp(t *testing.T) {
+	fset := token.NewFileSet()
+	matches, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range matches {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, file, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range f.Imports {
+			p := strings.Trim(imp.Path.Value, `"`)
+			if strings.Contains(p, "internal/cdp") || strings.Contains(p, "internal/session") || strings.Contains(p, "chromedp") {
+				t.Fatalf("%s illegally imports %q (violates design §4.2)", file, p)
+			}
+		}
+	}
+}

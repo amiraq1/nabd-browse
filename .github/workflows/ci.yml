@@ -18,8 +18,27 @@ jobs:
       - name: Go vet (Linux)
         run: go vet ./...
 
+      - name: Build nbrowse CLI (Linux)
+        run: |
+          go build -o /tmp/nbrowse ./cmd/nbrowse
+          if go version -m /tmp/nbrowse | grep -q "nbrowse_testloopback"; then
+            echo "release binary must not include nbrowse_testloopback tag"
+            exit 1
+          fi
+
+      - name: Layer 4 & dependency boundary check (design §4.2)
+        run: |
+          if grep -E "chromedp|go-rod" go.mod; then
+            echo "unexpected external CDP dependency in root go.mod"
+            exit 1
+          fi
+          ! go list -f '{{.Imports}}' . ./mcp ./cmd/nbrowse | grep -E "internal/cdp|internal/session|chromedp|go-rod"
+
       - name: Unit tests with race detector
-        run: go test -race -count=1 -short ./...
+        run: go test -race -count=1 -short -v ./...
+
+      - name: Root Go API, MCP tools/list, and CLI acceptance tests
+        run: go test -race -count=1 -v . ./mcp ./cmd/nbrowse
 
       - name: Loopback test build tag (proxy)
         run: go test -race -count=1 -tags nbrowse_testloopback ./internal/proxy

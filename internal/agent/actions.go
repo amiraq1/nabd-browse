@@ -141,17 +141,19 @@ type ActionInput struct {
 
 // FillInput configures Fill. Value must never be logged or embedded in errors.
 type FillInput struct {
-	SnapshotID string
-	Ref        int
-	Value      string `json:"-"`
-	ApprovalID string
-	Intent     string
+	SnapshotID  string
+	Ref         int
+	Value       string `json:"-"`
+	InlineValue bool   `json:"-"` // When true (e.g. MCP literal `value`), sensitive fields reject inline input.
+	ApprovalID  string
+	Intent      string
 }
 
 // FillFormField is one field in FillFormInput.
 type FillFormField struct {
-	Ref   int
-	Value string `json:"-"`
+	Ref         int
+	Value       string `json:"-"`
+	InlineValue bool   `json:"-"`
 }
 
 // FillFormInput configures FillForm.
@@ -476,6 +478,9 @@ func (a *Agent) Fill(ctx context.Context, in FillInput) (*ActionResult, error) {
 			}
 		},
 		func(entry RefEntry) error {
+			if in.InlineValue && isInlineForbiddenField(entry) {
+				return safety.NewPolicyDenied("INLINE_SENSITIVE_VALUE_FORBIDDEN", "sensitive field requires stdin, fd, or secret_ref instead of inline value")
+			}
 			return a.client.InsertText(ctx, a.sess.InitialPage().SessionID(), entry.BackendNodeID, in.Value)
 		},
 	)
@@ -614,6 +619,9 @@ func (a *Agent) FillForm(ctx context.Context, in FillFormInput) (*FillFormResult
 		e, err := a.resolveAndVerifyLive(ctx, in.SnapshotID, f.Ref)
 		if err != nil {
 			return nil, err
+		}
+		if f.InlineValue && isInlineForbiddenField(e) {
+			return nil, safety.NewPolicyDenied("INLINE_SENSITIVE_VALUE_FORBIDDEN", "sensitive field requires stdin, fd, or secret_ref instead of inline value")
 		}
 		entries[i] = e
 		specs[i] = fieldSpecFromEntry(e)
@@ -1050,6 +1058,13 @@ func fieldSpecFromEntry(e RefEntry) safety.FieldSpec {
 		Autocomplete: e.Autocomplete,
 		Name:         e.Name,
 	}
+}
+
+func isInlineForbiddenField(e RefEntry) bool {
+	if e.InputType == "password" {
+		return true
+	}
+	return strings.HasPrefix(e.Autocomplete, "cc-") || e.Autocomplete == "one-time-code"
 }
 
 func auditSensitivity(e RefEntry) audit.Sensitivity {

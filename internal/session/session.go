@@ -350,6 +350,14 @@ func (s *Session) ProxyAddr() string { return s.proxy.Addr() }
 // InitialPage returns the initial attached page target guarded by FetchGuard.
 func (s *Session) InitialPage() Page { return s.initialPage }
 
+// EnginePid returns the OS PID of the browser engine, or 0 if unavailable.
+func (s *Session) EnginePid() int {
+	if s.engine == nil {
+		return 0
+	}
+	return s.engine.Pid()
+}
+
 // CDP returns the underlying CDP connection for internal layers (not exposed
 // outside internal/).
 func (s *Session) CDP() safety.CDPConn { return s.engine }

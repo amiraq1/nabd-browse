@@ -1,0 +1,547 @@
+package mcp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"go/parser"
+	"go/token"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/amiraq1/nabd-browse/internal/agent"
+	"github.com/amiraq1/nabd-browse/internal/safety"
+)
+
+type fakeMCPSession struct {
+	id         string
+	tid        string
+	mode       safety.Mode
+	store      *safety.ApprovalStore
+	mu         sync.Mutex
+	snapSeq    int
+	latestSnap string
+	url        string
+	gen        uint64
+}
+
+func (f *fakeMCPSession) ID() string       { return f.id }
+func (f *fakeMCPSession) TargetID() string { return f.tid }
+func (f *fakeMCPSession) Mode() string     { return string(f.mode) }
+func (f *fakeMCPSession) Close() error     { return nil }
+
+func (f *fakeMCPSession) Goto(_ context.Context, in agent.GotoInput) (*agent.GotoResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.url = in.URL
+	f.gen++
+	return &agent.GotoResult{URL: f.url, Title: "MCP Test", Generation: f.gen, UntrustedData: true}, nil
+}
+
+func (f *fakeMCPSession) Snapshot(_ context.Context) (*agent.Snapshot, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.snapSeq++
+	if f.gen == 0 {
+		f.gen = 1
+	}
+	f.latestSnap = fmt.Sprintf("snap_%04d", f.snapSeq)
+	return &agent.Snapshot{
+		SchemaVersion: 1,
+		SessionID:     f.id,
+		TargetID:      f.tid,
+		SnapshotID:    f.latestSnap,
+		Generation:    f.gen,
+		FrameID:       "main",
+		URL:           f.url,
+		Title:         "MCP Test",
+		UntrustedData: true,
+		Nodes: []agent.SnapshotNode{
+			{Ref: 1, Role: "textbox", Name: "Email", FrameID: "main"},
+			{Ref: 2, Role: "textbox", Name: "Password", Redacted: true, FrameID: "main"},
+			{Ref: 3, Role: "button", Name: "Pay", FrameID: "main"},
+		},
+	}, nil
+}
+
+func (f *fakeMCPSession) Extract(_ context.Context) (*agent.ExtractResult, error) {
+	return &agent.ExtractResult{URL: f.url, Title: "MCP Test", Generation: f.gen, UntrustedData: true}, nil
+}
+
+func (f *fakeMCPSession) Click(_ context.Context, in agent.ActionInput) (*agent.ActionResult, error) {
+	f.mu.Lock()
+	latest := f.latestSnap
+	pageURL := f.url
+	f.mu.Unlock()
+	if in.SnapshotID != latest || in.Ref <= 0 {
+		return nil, safety.NewError(safety.ErrCodeStaleRef, "STALE_REF", "stale ref", "take snapshot", true, nil)
+	}
+	if in.Ref == 3 {
+		fp := agent.ComputeFingerprint("button", "Pay", "main", "button", "", pageURL, "")
+		tuple := safety.Tuple{
+			SessionID: f.id, TargetID: f.tid, SnapshotID: in.SnapshotID, Action: safety.ActionClick,
+			Ref: in.Ref, Fingerprint: fp, URL: pageURL,
+		}
+		if in.ApprovalID == "" {
+			_, sErr := f.store.Gate().Request(tuple, safety.Summary{Action: safety.ActionClick, Origin: pageURL, Role: "button", Name: "Pay"})
+			return nil, sErr
+		}
+		if err := f.store.Gate().Consume(in.ApprovalID, tuple); err != nil {
+			return nil, err
+		}
+	}
+	f.mu.Lock()
+	f.gen++
+	g := f.gen
+	f.mu.Unlock()
+	return &agent.ActionResult{OK: true, Generation: g, Settled: true}, nil
+}
+
+func (f *fakeMCPSession) Fill(_ context.Context, in agent.FillInput) (*agent.ActionResult, error) {
+	if in.Ref == 2 && in.InlineValue {
+		return nil, safety.NewPolicyDenied("INLINE_SENSITIVE_VALUE_FORBIDDEN", "sensitive field requires secret_ref")
+	}
+	return &agent.ActionResult{OK: true, Generation: f.gen, Settled: true}, nil
+}
+
+func (f *fakeMCPSession) FillForm(_ context.Context, _ agent.FillFormInput) (*agent.FillFormResult, error) {
+	return &agent.FillFormResult{OK: true, Generation: f.gen, Settled: true}, nil
+}
+
+func (f *fakeMCPSession) Select(_ context.Context, _ agent.SelectInput) (*agent.ActionResult, error) {
+	return &agent.ActionResult{OK: true, Generation: f.gen, Settled: true}, nil
+}
+
+func (f *fakeMCPSession) PressKey(_ context.Context, _ agent.PressKeyInput) (*agent.ActionResult, error) {
+	return &agent.ActionResult{OK: true, Generation: f.gen, Settled: true}, nil
+}
+
+func (f *fakeMCPSession) Scroll(_ context.Context, in agent.ScrollInput) (*agent.ActionResult, error) {
+	f.mu.Lock()
+	latest := f.latestSnap
+	f.mu.Unlock()
+	if in.SnapshotID != latest {
+		return nil, safety.NewError(safety.ErrCodeStaleRef, "STALE_REF", "stale snapshot", "take snapshot", true, nil)
+	}
+	return &agent.ActionResult{OK: true, Generation: f.gen, Settled: true}, nil
+}
+
+func (f *fakeMCPSession) Screenshot(_ context.Context, _ agent.ScreenshotInput) (*agent.ScreenshotResult, error) {
+	return &agent.ScreenshotResult{PNG: []byte("PNG"), MimeType: "image/png", UntrustedData: true}, nil
+}
+
+type fakeMCPBackend struct {
+	mu       sync.Mutex
+	sessions map[string]*fakeMCPSession
+	store    *safety.ApprovalStore
+}
+
+func (b *fakeMCPBackend) StartSession(_ context.Context, in StartInput) (SessionHandle, error) {
+	mode := safety.ModeInteractiveApproval
+	if in.Mode != "" {
+		mode = safety.Mode(in.Mode)
+	}
+	s := &fakeMCPSession{
+		id:    "s_mcp_1",
+		tid:   "t_mcp_1",
+		mode:  mode,
+		store: b.store,
+		url:   "https://example.com/",
+	}
+	b.mu.Lock()
+	b.sessions[s.id] = s
+	b.mu.Unlock()
+	return s, nil
+}
+
+func (b *fakeMCPBackend) GetSession(id string) (SessionHandle, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s, ok := b.sessions[id]
+	return s, ok
+}
+
+func (b *fakeMCPBackend) CloseSession(id string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	delete(b.sessions, id)
+	return nil
+}
+
+func TestMCPToolsListAcceptanceRules(t *testing.T) {
+	store := safety.NewApprovalStore(safety.ApprovalConfig{})
+	srv, err := NewServer(Config{Backend: &fakeMCPBackend{sessions: map[string]*fakeMCPSession{}, store: store}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp := srv.dispatch(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage("1"),
+		Method:  "tools/list",
+	})
+	raw, _ := json.Marshal(resp.Result)
+	var listed struct {
+		Tools []Tool `json:"tools"`
+	}
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		t.Fatal(err)
+	}
+
+	wantTools := map[string]bool{
+		"browser_start":      true,
+		"browser_close":      true,
+		"browser_goto":       true,
+		"browser_snapshot":   true,
+		"browser_extract":    true,
+		"browser_click":      true,
+		"browser_fill":       true,
+		"browser_fill_form":  true,
+		"browser_select":     true,
+		"browser_press":      true,
+		"browser_scroll":     true,
+		"browser_screenshot": true,
+	}
+	if len(listed.Tools) != len(wantTools) {
+		t.Fatalf("got %d tools, want %d", len(listed.Tools), len(wantTools))
+	}
+
+	forbiddenTools := map[string]bool{
+		"approve":                 true,
+		"browser_approve":         true,
+		"browse_approve":          true,
+		"eval":                    true,
+		"browser_eval":            true,
+		"browse_eval":             true,
+		"expand":                  true,
+		"browser_expand":          true,
+		"browse_expand":           true,
+		"browser_resolve_unknown": true,
+		"browse_resolve_unknown":  true,
+	}
+	forbiddenParams := map[string]bool{
+		"approved":      true,
+		"confirm":       true,
+		"consent":       true,
+		"force":         true,
+		"skip_approval": true,
+		"override":      true,
+	}
+
+	var checkSchema func(toolName string, schema map[string]any)
+	checkSchema = func(toolName string, schema map[string]any) {
+		if ap, ok := schema["additionalProperties"].(bool); !ok || ap {
+			t.Fatalf("tool %s schema object must set additionalProperties=false", toolName)
+		}
+		if props, ok := schema["properties"].(map[string]any); ok {
+			for k, v := range props {
+				if forbiddenParams[strings.ToLower(k)] {
+					t.Fatalf("tool %s contains forbidden approval parameter %q", toolName, k)
+				}
+				if sub, ok := v.(map[string]any); ok {
+					if sub["type"] == "object" {
+						checkSchema(toolName+"."+k, sub)
+					}
+					if items, ok := sub["items"].(map[string]any); ok && items["type"] == "object" {
+						checkSchema(toolName+"."+k+"[]", items)
+					}
+				}
+			}
+		}
+	}
+
+	refTools := map[string]bool{
+		"browser_click":     true,
+		"browser_fill":      true,
+		"browser_fill_form": true,
+		"browser_select":    true,
+		"browser_press":     true,
+		"browser_scroll":    true,
+	}
+
+	seen := map[string]bool{}
+	for _, tl := range listed.Tools {
+		if forbiddenTools[tl.Name] {
+			t.Fatalf("forbidden tool %q present in tools/list", tl.Name)
+		}
+		if !wantTools[tl.Name] {
+			t.Fatalf("unexpected tool %q in tools/list", tl.Name)
+		}
+		seen[tl.Name] = true
+		checkSchema(tl.Name, tl.InputSchema)
+
+		reqRaw, _ := tl.InputSchema["required"].([]any)
+		reqSet := map[string]bool{}
+		for _, r := range reqRaw {
+			if rs, ok := r.(string); ok {
+				reqSet[rs] = true
+			}
+		}
+		if tl.Name != "browser_start" && !reqSet["session_id"] {
+			t.Fatalf("tool %s must require session_id", tl.Name)
+		}
+		if refTools[tl.Name] {
+			if !reqSet["snapshot_id"] {
+				t.Fatalf("ref tool %s must require snapshot_id", tl.Name)
+			}
+			if tl.Name == "browser_scroll" {
+				if reqSet["ref"] {
+					t.Fatal("browser_scroll must allow omitting ref for full-page scroll")
+				}
+				if !reqSet["direction"] {
+					t.Fatal("browser_scroll must require direction")
+				}
+			} else if tl.Name != "browser_fill_form" && !reqSet["ref"] {
+				t.Fatalf("tool %s must require ref", tl.Name)
+			}
+		}
+	}
+	if len(seen) != len(wantTools) {
+		t.Fatalf("missing expected tools: %v", seen)
+	}
+}
+
+func TestMCPStdioPipeLifecycleApprovalAndStaleRef(t *testing.T) {
+	store := safety.NewApprovalStore(safety.ApprovalConfig{})
+	backend := &fakeMCPBackend{sessions: map[string]*fakeMCPSession{}, store: store}
+	var stderrBuf bytes.Buffer
+	srv, err := NewServer(Config{
+		Backend: backend,
+		SecretResolver: func(name string) (string, error) {
+			if name == "db_pass" {
+				return "S3cr3t!Pass", nil
+			}
+			return "", safety.NewPolicyDenied("SECRET_REF_NOT_FOUND", "missing secret")
+		},
+		Stderr: &stderrBuf,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		done <- srv.Serve(ctx, inR, outW)
+		_ = outW.Close()
+	}()
+
+	scan := bufio.NewScanner(outR)
+	send := func(msg any) rpcResponse {
+		b, err := json.Marshal(msg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := inW.Write(append(b, '\n')); err != nil {
+			t.Fatal(err)
+		}
+		if !scan.Scan() {
+			t.Fatalf("failed reading response: %v", scan.Err())
+		}
+		var r rpcResponse
+		if err := json.Unmarshal(scan.Bytes(), &r); err != nil {
+			t.Fatalf("bad JSON response %q: %v", scan.Text(), err)
+		}
+		return r
+	}
+	notify := func(msg any) {
+		b, _ := json.Marshal(msg)
+		_, _ = inW.Write(append(b, '\n'))
+	}
+
+	// 1. Initialize + notification.
+	initResp := send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "initialize",
+		"params":  map[string]any{"protocolVersion": "2025-03-26"},
+	})
+	if initResp.Error != nil {
+		t.Fatalf("initialize error: %+v", initResp.Error)
+	}
+	notify(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
+
+	// 2. tools/list.
+	listResp := send(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+	if listResp.Error != nil {
+		t.Fatalf("tools/list error: %+v", listResp.Error)
+	}
+
+	// 3. Forbidden tool browser_resolve_unknown -> -32601.
+	unkResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+		"params": map[string]any{"name": "browser_resolve_unknown", "arguments": map[string]any{"session_id": "s_mcp_1"}},
+	})
+	if unkResp.Error == nil || unkResp.Error.Code != -32601 {
+		t.Fatalf("expected -32601 for browser_resolve_unknown, got %+v", unkResp)
+	}
+
+	// 4. browser_start + browser_goto + browser_snapshot.
+	startResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+		"params": map[string]any{"name": "browser_start", "arguments": map[string]any{}},
+	})
+	sid := parseToolTextJSON(t, startResp)["session_id"].(string)
+
+	_ = send(map[string]any{
+		"jsonrpc": "2.0", "id": 5, "method": "tools/call",
+		"params": map[string]any{"name": "browser_goto", "arguments": map[string]any{"session_id": sid, "url": "https://example.com/checkout"}},
+	})
+	snapResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 6, "method": "tools/call",
+		"params": map[string]any{"name": "browser_snapshot", "arguments": map[string]any{"session_id": sid}},
+	})
+	snapID := parseToolTextJSON(t, snapResp)["snapshot_id"].(string)
+
+	// 5. STALE_REF on wrong snapshot_id.
+	staleResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 7, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "browser_click",
+			"arguments": map[string]any{"session_id": sid, "snapshot_id": "snap_old", "ref": 3},
+		},
+	})
+	if errCode := parseToolErrorCode(t, staleResp); errCode != "STALE_REF" {
+		t.Fatalf("errCode = %q, want STALE_REF", errCode)
+	}
+
+	// 6. APPROVAL_REQUIRED -> out-of-band approve -> approved click -> replay APPROVAL_STALE.
+	appReqResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "browser_click",
+			"arguments": map[string]any{"session_id": sid, "snapshot_id": snapID, "ref": 3},
+		},
+	})
+	errObj := parseToolErrorObject(t, appReqResp)
+	if errObj["code"] != "APPROVAL_REQUIRED" {
+		t.Fatalf("code = %v, want APPROVAL_REQUIRED", errObj["code"])
+	}
+	approvalID := errObj["details"].(map[string]any)["approval_id"].(string)
+	if err := store.Approver().Approve(approvalID); err != nil {
+		t.Fatal(err)
+	}
+	okClickResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "browser_click",
+			"arguments": map[string]any{"session_id": sid, "snapshot_id": snapID, "ref": 3, "approval_id": approvalID},
+		},
+	})
+	if okClickResp.Result.(map[string]any)["isError"] != false {
+		t.Fatalf("expected approved click success, got %+v", okClickResp.Result)
+	}
+	replayResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 10, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "browser_click",
+			"arguments": map[string]any{"session_id": sid, "snapshot_id": snapID, "ref": 3, "approval_id": approvalID},
+		},
+	})
+	if errCode := parseToolErrorCode(t, replayResp); errCode != "APPROVAL_STALE" {
+		t.Fatalf("replay errCode = %q, want APPROVAL_STALE", errCode)
+	}
+
+	// 7. Inline sensitive password rejected, secret_ref works without stderr leak.
+	inlinePass := send(map[string]any{
+		"jsonrpc": "2.0", "id": 11, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "browser_fill",
+			"arguments": map[string]any{"session_id": sid, "snapshot_id": snapID, "ref": 2, "value": "InlineSecret"},
+		},
+	})
+	if errCode := parseToolErrorCode(t, inlinePass); errCode != "POLICY_DENIED" {
+		t.Fatalf("inline password errCode = %q, want POLICY_DENIED", errCode)
+	}
+	secFill := send(map[string]any{
+		"jsonrpc": "2.0", "id": 12, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "browser_fill",
+			"arguments": map[string]any{"session_id": sid, "snapshot_id": snapID, "ref": 2, "secret_ref": "db_pass"},
+		},
+	})
+	if secFill.Result.(map[string]any)["isError"] != false {
+		t.Fatalf("secret_ref fill failed: %+v", secFill.Result)
+	}
+
+	// 8. browser_scroll without ref (page scroll) and browser_close.
+	scrResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 13, "method": "tools/call",
+		"params": map[string]any{
+			"name":      "browser_scroll",
+			"arguments": map[string]any{"session_id": sid, "snapshot_id": snapID, "direction": "down"},
+		},
+	})
+	if scrResp.Result.(map[string]any)["isError"] != false {
+		t.Fatalf("page scroll failed: %+v", scrResp.Result)
+	}
+	closeResp := send(map[string]any{
+		"jsonrpc": "2.0", "id": 14, "method": "tools/call",
+		"params": map[string]any{"name": "browser_close", "arguments": map[string]any{"session_id": sid}},
+	})
+	if closeResp.Result.(map[string]any)["isError"] != false {
+		t.Fatalf("close failed: %+v", closeResp.Result)
+	}
+
+	_ = inW.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("Serve returned error: %v", err)
+	}
+	if strings.Contains(stderrBuf.String(), "S3cr3t!Pass") || strings.Contains(stderrBuf.String(), "InlineSecret") {
+		t.Fatal("secret leaked into MCP stderr")
+	}
+}
+
+func TestMCPDoesNotImportCDPSessionOrChromedp(t *testing.T) {
+	fset := token.NewFileSet()
+	for _, file := range []string{"tools.go", "server.go"} {
+		f, err := parser.ParseFile(fset, file, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, imp := range f.Imports {
+			p := strings.Trim(imp.Path.Value, `"`)
+			if strings.Contains(p, "internal/cdp") || strings.Contains(p, "internal/session") || strings.Contains(p, "chromedp") {
+				t.Fatalf("%s illegally imports %q", file, p)
+			}
+		}
+	}
+}
+
+func parseToolTextJSON(t *testing.T, resp rpcResponse) map[string]any {
+	t.Helper()
+	res, ok := resp.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("missing result in %+v", resp)
+	}
+	content := res["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	var m map[string]any
+	if err := json.Unmarshal([]byte(text), &m); err != nil {
+		t.Fatalf("invalid tool JSON %q: %v", text, err)
+	}
+	return m
+}
+
+func parseToolErrorObject(t *testing.T, resp rpcResponse) map[string]any {
+	t.Helper()
+	res := resp.Result.(map[string]any)
+	if res["isError"] != true {
+		t.Fatalf("expected isError=true, got %+v", res)
+	}
+	m := parseToolTextJSON(t, resp)
+	return m["error"].(map[string]any)
+}
+
+func parseToolErrorCode(t *testing.T, resp rpcResponse) string {
+	t.Helper()
+	return parseToolErrorObject(t, resp)["code"].(string)
+}
