@@ -387,12 +387,16 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 	}
 
 	a.sess.SetPageOrigin(in.URL)
+	proxyBlockMark := a.sess.ProxyBlockSeq()
 	if err := a.client.Navigate(ctx, in.URL); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			return nil, safety.NewError(safety.ErrCodeNavTimeout, "NAV_TIMEOUT", "navigation timed out", "retry goto or inspect with snapshot", true, nil)
 		}
 		if strings.Contains(err.Error(), "ERR_TUNNEL_CONNECTION_FAILED") || strings.Contains(err.Error(), "ERR_BLOCKED_BY_CLIENT") {
 			return nil, safety.NewSSRFBlocked("NAV_BLOCKED", "navigation blocked by proxy or fetch policy")
+		}
+		if reason, blocked := a.sess.BlockedHostSince(proxyBlockMark, urlHostname(in.URL)); blocked {
+			return nil, safety.NewSSRFBlocked("NAV_BLOCKED", fmt.Sprintf("navigation blocked by proxy policy: %s", reason))
 		}
 		unknown = true
 		detail = err.Error()
@@ -406,10 +410,24 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 		return nil, uErr
 	}
 
+	pageURL, title, _ := a.client.PageInfo(ctx, a.sess.InitialPage().SessionID())
+	if reason, blocked := a.sess.BlockedHostSince(proxyBlockMark, urlHostname(in.URL), urlHostname(pageURL)); blocked {
+		// Chromium renders HTTP 403 responses from an HTTP proxy on plain http://
+		// navigations as page loads; convert proxy SSRF rejections into SSRF_BLOCKED.
+		a.redactor.ResetDocument()
+		a.gen.Add(1)
+		a.sess.SetPageOrigin("")
+		a.auditEntry(audit.Entry{
+			SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
+			Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
+			Decision: audit.DecisionDeny, Outcome: string(safety.ErrCodeSSRFBlocked),
+		})
+		return nil, safety.NewSSRFBlocked("NAV_BLOCKED", fmt.Sprintf("navigation blocked by proxy policy: %s", reason))
+	}
+
 	// Document navigation starts a fresh document epoch for sticky redaction.
 	a.redactor.ResetDocument()
 	gen := a.gen.Add(1)
-	pageURL, title, _ := a.client.PageInfo(ctx, a.sess.InitialPage().SessionID())
 	if pageURL == "" {
 		pageURL = in.URL
 	}

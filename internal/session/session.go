@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -69,6 +70,69 @@ func defaultProxyStarter(cfg proxy.Config) (ProxyInstance, error) {
 	return proxy.New(cfg)
 }
 
+type proxyBlockEntry struct {
+	seq    uint64
+	host   string
+	reason string
+}
+
+type proxyBlockTracker struct {
+	mu    sync.Mutex
+	count uint64
+	items []proxyBlockEntry
+}
+
+func normalizeBlockedHost(h string) string {
+	return strings.ToLower(strings.TrimSuffix(strings.Trim(strings.TrimSpace(h), "[]"), "."))
+}
+
+func (t *proxyBlockTracker) onDecision(d proxy.Decision) {
+	if d.Allowed {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.count++
+	if len(t.items) >= 64 {
+		t.items = t.items[1:]
+	}
+	t.items = append(t.items, proxyBlockEntry{
+		seq:    t.count,
+		host:   normalizeBlockedHost(d.Host),
+		reason: d.Reason,
+	})
+}
+
+func (t *proxyBlockTracker) seq() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.count
+}
+
+func (t *proxyBlockTracker) findSince(afterSeq uint64, hosts ...string) (string, bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.count <= afterSeq {
+		return "", false
+	}
+	want := make(map[string]bool, len(hosts))
+	for _, h := range hosts {
+		if nh := normalizeBlockedHost(h); nh != "" {
+			want[nh] = true
+		}
+	}
+	for i := len(t.items) - 1; i >= 0; i-- {
+		it := t.items[i]
+		if it.seq <= afterSeq {
+			break
+		}
+		if len(want) == 0 || want[it.host] {
+			return it.reason, true
+		}
+	}
+	return "", false
+}
+
 // Session owns the runtime resources of one browser session.
 type Session struct {
 	id          string
@@ -78,6 +142,7 @@ type Session struct {
 	sockDir     string
 	initialPage Page
 	proxy       ProxyInstance
+	blocks      *proxyBlockTracker
 	engine      Engine
 	guard       *safety.FetchGuard
 	audit       AuditLogger
@@ -285,11 +350,13 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	}()
 
 	// Step 4: Start authenticated local proxy.
+	blockTracker := &proxyBlockTracker{}
 	proxyCfg := proxy.Config{
 		AuthToken:         authToken,
 		UnixSocketPath:    sockPath,
 		TestOriginHost:    opts.TestOriginHost,
 		TestOriginHandler: opts.TestOriginHandler,
+		OnDecision:        blockTracker.onDecision,
 	}
 	px, err = proxyStarter(proxyCfg)
 	if err != nil {
@@ -359,6 +426,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		sockDir:                 sockDir,
 		initialPage:             page,
 		proxy:                   px,
+		blocks:                  blockTracker,
 		engine:                  eng,
 		guard:                   guard,
 		audit:                   opts.AuditLogger,
@@ -413,6 +481,24 @@ func (s *Session) ProxyAddr() string { return s.proxy.Addr() }
 
 // InitialPage returns the initial attached page target guarded by FetchGuard.
 func (s *Session) InitialPage() Page { return s.initialPage }
+
+// ProxyBlockSeq returns the monotonic counter of SSRF/policy blocks observed by
+// the session's local proxy.
+func (s *Session) ProxyBlockSeq() uint64 {
+	if s.blocks == nil {
+		return 0
+	}
+	return s.blocks.seq()
+}
+
+// BlockedHostSince reports whether the session's proxy blocked any of hosts
+// strictly after afterSeq.
+func (s *Session) BlockedHostSince(afterSeq uint64, hosts ...string) (string, bool) {
+	if s.blocks == nil {
+		return "", false
+	}
+	return s.blocks.findSince(afterSeq, hosts...)
+}
 
 // EnginePid returns the OS PID of the browser engine, or 0 if unavailable.
 func (s *Session) EnginePid() int {

@@ -290,12 +290,29 @@ func TestLiveE2E(t *testing.T) {
 			}
 		}
 
-		// Sensitive password Fill must require approval under ModeInteractiveApproval
+		// Verify snap2 refs became stale once FillForm captured ffRes.Snapshot.
 		secretPassword := "SuperSecret123!@#"
-		_, pwdErr := sess.Fill(ctx, snap2.Ref(pwd2), secretPassword)
+		_, staleErr := sess.Fill(ctx, snap2.Ref(pwd2), secretPassword)
+		var staleBErr *nabdbrowse.Error
+		if !errors.As(staleErr, &staleBErr) || staleBErr.Code != nabdbrowse.ErrCodeStaleRef {
+			t.Fatalf("Fill on snap2 after FillForm expected STALE_REF, got: %v", staleErr)
+		}
+
+		// Sensitive password Fill on latest snapshot must require approval under ModeInteractiveApproval.
+		var pwdRefFresh nabdbrowse.Ref
+		for _, node := range ffRes.Snapshot.Nodes {
+			if node.Role == "textbox" && strings.Contains(node.Name, "كلمة المرور") {
+				pwdRefFresh = ffRes.Snapshot.Ref(node.Ref)
+				break
+			}
+		}
+		if pwdRefFresh.Number() == 0 {
+			t.Fatal("missing password ref in FillForm result snapshot")
+		}
+		_, pwdErr := sess.Fill(ctx, pwdRefFresh, secretPassword)
 		var bErr *nabdbrowse.Error
 		if !errors.As(pwdErr, &bErr) || bErr.Code != nabdbrowse.ErrCodeApprovalRequired {
-			t.Fatalf("Fill on password field expected APPROVAL_REQUIRED, got: %v", pwdErr)
+			t.Fatalf("Fill on fresh password field expected APPROVAL_REQUIRED, got: %v", pwdErr)
 		}
 		approvalID, _ := bErr.Details["approval_id"].(string)
 		if approvalID == "" {
@@ -304,29 +321,7 @@ func TestLiveE2E(t *testing.T) {
 		if err := ctrl.Approve(approvalID); err != nil {
 			t.Fatalf("ctrl.Approve(password Fill): %v", err)
 		}
-		// Refetch snapshot to confirm fresh binding before retry or retry directly with snap2 ref (generation incremented after FillForm!).
-		// Wait: FillForm incremented generation, so let's capture snap3 and expect APPROVAL_STALE OR re-classify on snap3 cleanly!
-		snap3, err := sess.Snapshot(ctx)
-		if err != nil {
-			t.Fatalf("Snapshot after FillForm failed: %v", err)
-		}
-		var pwd3 nabdbrowse.Ref
-		for _, node := range snap3.Nodes {
-			if node.Role == "textbox" && strings.Contains(node.Name, "كلمة المرور") {
-				pwd3 = snap3.Ref(node.Ref)
-				break
-			}
-		}
-		_, pwdErr2 := sess.Fill(ctx, pwd3, secretPassword)
-		var bErr2 *nabdbrowse.Error
-		if !errors.As(pwdErr2, &bErr2) || bErr2.Code != nabdbrowse.ErrCodeApprovalRequired {
-			t.Fatalf("Fill on snap3 password field expected APPROVAL_REQUIRED, got: %v", pwdErr2)
-		}
-		approvalID2, _ := bErr2.Details["approval_id"].(string)
-		if err := ctrl.Approve(approvalID2); err != nil {
-			t.Fatalf("ctrl.Approve(snap3 pwd): %v", err)
-		}
-		pwdRes, err := sess.Fill(ctx, pwd3, secretPassword, nabdbrowse.WithApprovalID(approvalID2))
+		pwdRes, err := sess.Fill(ctx, pwdRefFresh, secretPassword, nabdbrowse.WithApprovalID(approvalID))
 		if err != nil {
 			t.Fatalf("approved Fill password failed: %v", err)
 		}
@@ -478,12 +473,18 @@ func TestLiveE2E(t *testing.T) {
 	t.Run("BlockedDestinationsAndProductionSSRF", func(t *testing.T) {
 		if _, err := sess.Goto(ctx, "http://127.0.0.1:8080/"); err == nil {
 			t.Error("navigation to 127.0.0.1:8080 must be blocked by proxy/netns policy")
+		} else if be, ok := err.(*nabdbrowse.Error); !ok || be.Code != nabdbrowse.ErrCodeSSRFBlocked {
+			t.Errorf("navigation to 127.0.0.1:8080 err = %v, want SSRF_BLOCKED", err)
 		}
 		if _, err := sess.Goto(ctx, "http://169.254.169.254/"); err == nil {
 			t.Error("navigation to 169.254.169.254 must be blocked")
+		} else if be, ok := err.(*nabdbrowse.Error); !ok || be.Code != nabdbrowse.ErrCodeSSRFBlocked {
+			t.Errorf("navigation to 169.254.169.254 err = %v, want SSRF_BLOCKED", err)
 		}
 		if _, err := sess.Goto(ctx, "file:///etc/passwd"); err == nil {
 			t.Error("navigation to file:///etc/passwd must be blocked by policy/FetchGuard")
+		} else if be, ok := err.(*nabdbrowse.Error); !ok || be.Code != nabdbrowse.ErrCodePolicyDenied {
+			t.Errorf("navigation to file:///etc/passwd err = %v, want POLICY_DENIED", err)
 		}
 
 		// Explicitly verify that a production proxy (without TestOriginHandler) still
