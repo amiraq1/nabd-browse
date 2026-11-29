@@ -7,6 +7,7 @@ import (
 	"errors"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -140,7 +141,11 @@ func TestApprovalSummaryFlatteningStripsControlAndANSI(t *testing.T) {
 }
 
 func TestCLIAuditVerifyDoctorAndSkill(t *testing.T) {
-	base := t.TempDir()
+	base := filepath.Join(t.TempDir(), "state")
+	if err := os.MkdirAll(base, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chmod(base, 0o700)
 	logDir := filepath.Join(base, "logs")
 	cpPath := filepath.Join(base, "checkpoint.json")
 	keysPath := filepath.Join(base, "keys.json")
@@ -177,6 +182,22 @@ func TestCLIAuditVerifyDoctorAndSkill(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), `"ok":true`) {
 		t.Fatalf("expected ok:true, got %s", out.String())
+	}
+
+	// Tampered audit log must cause non-zero failure.
+	logFile := filepath.Join(logDir, "audit.log")
+	rawLog, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := strings.Replace(string(rawLog), "https://example.com", "https://evil.example", 1)
+	if err := os.WriteFile(logFile, []byte(tampered), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errBuf.Reset()
+	if code := runCLI(context.Background(), []string{"audit", "verify", "--dir", logDir, "--checkpoint", cpPath, "--keys", keysPath}, deps); code == 0 {
+		t.Fatalf("expected tampered audit verify to fail, got exit 0 (%s)", out.String())
 	}
 
 	// Doctor (--skip-egress keeps unit test fast without Chromium).
