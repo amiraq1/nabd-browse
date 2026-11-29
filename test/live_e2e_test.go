@@ -123,14 +123,23 @@ func TestLiveE2E(t *testing.T) {
 		fs.ServeHTTP(w, r)
 	})
 
-	// Setup audit keys and logger (checkpoint and logs stay separated with 0700 dir).
+	// Setup audit keys and logger (checkpoint and logs in 0700 dirs, kept separate).
 	keys, err := audit.GenerateKeys()
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseDir := t.TempDir()
+	baseDir := filepath.Join(t.TempDir(), "audit-state")
+	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(baseDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	auditLogsDir := filepath.Join(baseDir, "logs")
 	if err := os.MkdirAll(auditLogsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(auditLogsDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	auditCheckPath := filepath.Join(baseDir, "audit.checkpoint")
