@@ -1,0 +1,336 @@
+// Package agent implements Layer 3 of docs/design.md: strict JSON AX
+// snapshots with sticky redaction, shot-bound numeric RefRegistry, single-shot
+// action execution with UNKNOWN_OUTCOME lock, and DOM-quiet stability waiting.
+//
+// No internal/cdp types are exposed in the exported API of this package.
+package agent
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/amiraq1/nabd-browse/internal/safety"
+	"github.com/amiraq1/nabd-browse/internal/session"
+)
+
+type rawAXVal struct {
+	Type  string          `json:"type"`
+	Value json.RawMessage `json:"value"`
+}
+
+func (v *rawAXVal) asString() string {
+	if v == nil || len(v.Value) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(v.Value, &s) == nil {
+		return s
+	}
+	return string(v.Value)
+}
+
+type rawAXProp struct {
+	Name  string   `json:"name"`
+	Value rawAXVal `json:"value"`
+}
+
+type rawAXNode struct {
+	NodeID           string      `json:"nodeId"`
+	Ignored          bool        `json:"ignored"`
+	Role             *rawAXVal   `json:"role"`
+	Name             *rawAXVal   `json:"name"`
+	Value            *rawAXVal   `json:"value"`
+	Properties       []rawAXProp `json:"properties"`
+	ParentID         string      `json:"parentId"`
+	ChildIDs         []string    `json:"childIds"`
+	BackendDOMNodeID int64       `json:"backendDOMNodeId"`
+	FrameID          string      `json:"frameId"`
+}
+
+type domNodeInfo struct {
+	Tag              string
+	Attrs            map[string]string
+	FormActionOrigin string
+}
+
+type browserClient interface {
+	Navigate(ctx context.Context, rawURL string) error
+	PageInfo(ctx context.Context, sessionID string) (pageURL, title string, err error)
+	FullAXTree(ctx context.Context, sessionID string) ([]rawAXNode, error)
+	DescribeNode(ctx context.Context, sessionID string, backendNodeID int64) (domNodeInfo, error)
+	ClickNode(ctx context.Context, sessionID string, backendNodeID int64) error
+	InsertText(ctx context.Context, sessionID string, backendNodeID int64, text string) error
+	SelectOption(ctx context.Context, sessionID string, backendNodeID int64, option string) error
+	PressKey(ctx context.Context, sessionID string, backendNodeID int64, key string) error
+	Scroll(ctx context.Context, sessionID string, backendNodeID int64, direction string) error
+	Screenshot(ctx context.Context, sessionID string) ([]byte, error)
+	WaitDOMQuiet(ctx context.Context, sessionID string, quietMS, ceilingMS int64) (bool, error)
+}
+
+type cdpClient struct {
+	conn safety.CDPConn
+	page session.Page
+}
+
+func newCDPClient(sess *session.Session) browserClient {
+	return &cdpClient{conn: sess.CDP(), page: sess.InitialPage()}
+}
+
+func (c *cdpClient) Navigate(ctx context.Context, rawURL string) error {
+	return c.page.Navigate(ctx, rawURL)
+}
+
+func (c *cdpClient) PageInfo(ctx context.Context, sessionID string) (string, string, error) {
+	var hist struct {
+		CurrentIndex int `json:"currentIndex"`
+		Entries      []struct {
+			URL   string `json:"url"`
+			Title string `json:"title"`
+		} `json:"entries"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "Page.getNavigationHistory", nil, &hist); err != nil {
+		return "", "", err
+	}
+	if hist.CurrentIndex >= 0 && hist.CurrentIndex < len(hist.Entries) {
+		e := hist.Entries[hist.CurrentIndex]
+		return e.URL, e.Title, nil
+	}
+	return "", "", nil
+}
+
+func (c *cdpClient) FullAXTree(ctx context.Context, sessionID string) ([]rawAXNode, error) {
+	_ = c.conn.Call(ctx, sessionID, "Accessibility.enable", nil, nil)
+	var res struct {
+		Nodes []rawAXNode `json:"nodes"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "Accessibility.getFullAXTree", nil, &res); err != nil {
+		return nil, err
+	}
+	return res.Nodes, nil
+}
+
+func (c *cdpClient) DescribeNode(ctx context.Context, sessionID string, backendNodeID int64) (domNodeInfo, error) {
+	if backendNodeID <= 0 {
+		return domNodeInfo{}, errors.New("agent: invalid backendNodeId")
+	}
+	var res struct {
+		Node struct {
+			NodeName   string   `json:"nodeName"`
+			Attributes []string `json:"attributes"`
+		} `json:"node"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "DOM.describeNode", map[string]any{"backendNodeId": backendNodeID}, &res); err != nil {
+		return domNodeInfo{}, err
+	}
+	attrs := make(map[string]string, len(res.Node.Attributes)/2)
+	for i := 0; i+1 < len(res.Node.Attributes); i += 2 {
+		attrs[strings.ToLower(res.Node.Attributes[i])] = res.Node.Attributes[i+1]
+	}
+	info := domNodeInfo{
+		Tag:   strings.ToLower(res.Node.NodeName),
+		Attrs: attrs,
+	}
+	if fa := attrs["formaction"]; fa != "" {
+		info.FormActionOrigin = originOfURL(fa)
+	} else if act := attrs["action"]; act != "" {
+		info.FormActionOrigin = originOfURL(act)
+	}
+	return info, nil
+}
+
+func (c *cdpClient) ClickNode(ctx context.Context, sessionID string, backendNodeID int64) error {
+	if err := c.conn.Call(ctx, sessionID, "DOM.scrollIntoViewIfNeeded", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
+		return notInteractableErr("element could not be scrolled into view")
+	}
+	var quads struct {
+		Quads [][]float64 `json:"quads"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "DOM.getContentQuads", map[string]any{"backendNodeId": backendNodeID}, &quads); err != nil || len(quads.Quads) == 0 || len(quads.Quads[0]) < 8 {
+		return notInteractableErr("element has no visible layout box")
+	}
+	q := quads.Quads[0]
+	x := (q[0] + q[2] + q[4] + q[6]) / 4
+	y := (q[1] + q[3] + q[5] + q[7]) / 4
+
+	for _, typ := range []string{"mouseMoved", "mousePressed", "mouseReleased"} {
+		params := map[string]any{"type": typ, "x": x, "y": y}
+		if typ != "mouseMoved" {
+			params["button"] = "left"
+			params["clickCount"] = 1
+		}
+		if err := c.conn.Call(ctx, sessionID, "Input.dispatchMouseEvent", params, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *cdpClient) InsertText(ctx context.Context, sessionID string, backendNodeID int64, text string) error {
+	if err := c.conn.Call(ctx, sessionID, "DOM.focus", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
+		return notInteractableErr("element could not be focused")
+	}
+	return c.conn.Call(ctx, sessionID, "Input.insertText", map[string]any{"text": text}, nil)
+}
+
+func (c *cdpClient) SelectOption(ctx context.Context, sessionID string, backendNodeID int64, option string) error {
+	var rn struct {
+		Object struct {
+			ObjectID string `json:"objectId"`
+		} `json:"object"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "DOM.resolveNode", map[string]any{"backendNodeId": backendNodeID}, &rn); err != nil || rn.Object.ObjectID == "" {
+		return notInteractableErr("select element could not be resolved")
+	}
+	var out struct {
+		Result struct {
+			Value bool `json:"value"`
+		} `json:"result"`
+	}
+	const fn = `function(target){
+		if(this.disabled) return false;
+		const opts = Array.from(this.options || []);
+		const idx = opts.findIndex(o => o.value === target || o.text.trim() === target);
+		if(idx < 0 || opts[idx].disabled) return false;
+		this.selectedIndex = idx;
+		this.dispatchEvent(new Event('input', {bubbles:true}));
+		this.dispatchEvent(new Event('change', {bubbles:true}));
+		return true;
+	}`
+	if err := c.conn.Call(ctx, sessionID, "Runtime.callFunctionOn", map[string]any{
+		"objectId":            rn.Object.ObjectID,
+		"functionDeclaration": fn,
+		"arguments":           []map[string]any{{"value": option}},
+		"returnByValue":       true,
+	}, &out); err != nil {
+		return err
+	}
+	if !out.Result.Value {
+		return notInteractableErr("option not found or element disabled")
+	}
+	return nil
+}
+
+func (c *cdpClient) PressKey(ctx context.Context, sessionID string, backendNodeID int64, key string) error {
+	if backendNodeID > 0 {
+		if err := c.conn.Call(ctx, sessionID, "DOM.focus", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
+			return notInteractableErr("element could not be focused")
+		}
+	}
+	for _, typ := range []string{"keyDown", "keyUp"} {
+		if err := c.conn.Call(ctx, sessionID, "Input.dispatchKeyEvent", map[string]any{
+			"type": typ,
+			"key":  key,
+		}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *cdpClient) Scroll(ctx context.Context, sessionID string, backendNodeID int64, direction string) error {
+	var dx, dy float64
+	switch strings.ToLower(strings.TrimSpace(direction)) {
+	case "", "down":
+		dy = 400
+	case "up":
+		dy = -400
+	case "right":
+		dx = 400
+	case "left":
+		dx = -400
+	default:
+		return safety.NewPolicyDenied("INVALID_SCROLL_DIRECTION", "unsupported scroll direction")
+	}
+	x, y := 100.0, 100.0
+	if backendNodeID > 0 {
+		if err := c.conn.Call(ctx, sessionID, "DOM.scrollIntoViewIfNeeded", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
+			return notInteractableErr("scroll target could not be scrolled into view")
+		}
+		var quads struct {
+			Quads [][]float64 `json:"quads"`
+		}
+		if err := c.conn.Call(ctx, sessionID, "DOM.getContentQuads", map[string]any{"backendNodeId": backendNodeID}, &quads); err == nil && len(quads.Quads) > 0 && len(quads.Quads[0]) >= 8 {
+			q := quads.Quads[0]
+			x = (q[0] + q[2] + q[4] + q[6]) / 4
+			y = (q[1] + q[3] + q[5] + q[7]) / 4
+		}
+	}
+	return c.conn.Call(ctx, sessionID, "Input.dispatchMouseEvent", map[string]any{
+		"type":   "mouseWheel",
+		"x":      x,
+		"y":      y,
+		"deltaX": dx,
+		"deltaY": dy,
+	}, nil)
+}
+
+func (c *cdpClient) Screenshot(ctx context.Context, sessionID string) ([]byte, error) {
+	var res struct {
+		Data string `json:"data"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "Page.captureScreenshot", map[string]any{"format": "png"}, &res); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(res.Data)
+}
+
+func (c *cdpClient) WaitDOMQuiet(ctx context.Context, sessionID string, quietMS, ceilingMS int64) (bool, error) {
+	// Fixed system-only observer script; never accepts caller-supplied JS.
+	expr := fmt.Sprintf(`(() => new Promise(res => {
+		const q = %d, ceil = %d;
+		let last = performance.now();
+		const t0 = last;
+		const root = document.body || document.documentElement;
+		if (!root) { res(true); return; }
+		const obs = new MutationObserver(() => { last = performance.now(); });
+		obs.observe(root, {subtree:true, childList:true, attributes:true, characterData:true});
+		(function tick(){
+			const now = performance.now();
+			if (now - last >= q) { obs.disconnect(); res(true); }
+			else if (now - t0 >= ceil) { obs.disconnect(); res(false); }
+			else { setTimeout(tick, 10); }
+		})();
+	}))()`, quietMS, ceilingMS)
+
+	var res struct {
+		Result struct {
+			Value bool `json:"value"`
+		} `json:"result"`
+		Exception json.RawMessage `json:"exceptionDetails"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "Runtime.evaluate", map[string]any{
+		"expression":    expr,
+		"returnByValue": true,
+		"awaitPromise":  true,
+	}, &res); err != nil {
+		return false, err
+	}
+	if len(res.Exception) > 0 {
+		return false, nil
+	}
+	return res.Result.Value, nil
+}
+
+func notInteractableErr(msg string) *safety.SafetyError {
+	return safety.NewError(
+		safety.ErrCodeNotInteractable,
+		"NOT_INTERACTABLE",
+		msg,
+		"scroll or take a new snapshot; do not retry automatically",
+		true,
+		nil,
+	)
+}
+
+func originOfURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+}

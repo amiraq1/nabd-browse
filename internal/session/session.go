@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/audit"
@@ -85,16 +86,17 @@ type Session struct {
 	memReader               MemoryReader
 	now                     func() time.Time
 
-	mu          sync.Mutex
-	state       State
-	deadReason  DeadReason
-	deadDetail  string
-	lastActive  time.Time
-	cleanupErr  error
-	stopCh      chan struct{}
-	stopOnce    sync.Once
-	cleanupOnce sync.Once
-	monWG       sync.WaitGroup
+	mu             sync.Mutex
+	state          State
+	deadReason     DeadReason
+	deadDetail     string
+	lastActive     time.Time
+	approvedWindow *atomic.Int32
+	cleanupErr     error
+	stopCh         chan struct{}
+	stopOnce       sync.Once
+	cleanupOnce    sync.Once
+	monWG          sync.WaitGroup
 }
 
 // Open enforces fail-closed egress verification, starts the authenticated local
@@ -263,12 +265,18 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("session: create initial page: %w", err)
 	}
+	approvedWindow := new(atomic.Int32)
+	windowFn := func(safety.PausedRequest) bool {
+		return approvedWindow.Load() > 0
+	}
 	guard, err = safety.NewFetchGuard(eng, safety.FetchGuardConfig{
-		SessionID:        page.SessionID(),
-		Mode:             parsedMode,
-		TrustedProxyAddr: px.Addr(),
-		ProxyAuthUser:    "nabd",
-		ProxyAuthToken:   authToken,
+		SessionID:               page.SessionID(),
+		Mode:                    parsedMode,
+		TrustedProxyAddr:        px.Addr(),
+		ProxyAuthUser:           "nabd",
+		ProxyAuthToken:          authToken,
+		AllowNonGetWithinWindow: windowFn,
+		AllowCrossOrigin:        windowFn,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: init fetch guard: %w", err)
@@ -308,6 +316,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		now:                     nowFn,
 		state:                   StateRunning,
 		lastActive:              nowFn(),
+		approvedWindow:          approvedWindow,
 		stopCh:                  make(chan struct{}),
 	}
 	committed = true
@@ -340,6 +349,34 @@ func (s *Session) ProxyAddr() string { return s.proxy.Addr() }
 
 // InitialPage returns the initial attached page target guarded by FetchGuard.
 func (s *Session) InitialPage() Page { return s.initialPage }
+
+// CDP returns the underlying CDP connection for internal layers (not exposed
+// outside internal/).
+func (s *Session) CDP() safety.CDPConn { return s.engine }
+
+// Audit returns the session's configured AuditLogger (may be nil).
+func (s *Session) Audit() AuditLogger { return s.audit }
+
+// SetPageOrigin updates the FetchGuard's tracked top-level origin.
+func (s *Session) SetPageOrigin(rawURL string) {
+	if s.guard != nil {
+		s.guard.SetPageOrigin(rawURL)
+	}
+}
+
+// BeginApprovedWindow opens an approved action window so FetchGuard permits
+// side-effect requests triggered by a human-approved action. Callers must
+// invoke the returned end function once the action completes.
+func (s *Session) BeginApprovedWindow() func() {
+	if s.approvedWindow == nil {
+		return func() {}
+	}
+	s.approvedWindow.Add(1)
+	var once sync.Once
+	return func() {
+		once.Do(func() { s.approvedWindow.Add(-1) })
+	}
+}
 
 // State returns the current lifecycle state.
 func (s *Session) State() State {

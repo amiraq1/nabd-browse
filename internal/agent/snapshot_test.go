@@ -1,0 +1,238 @@
+package agent
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func strVal(s string) *rawAXVal {
+	b, _ := json.Marshal(s)
+	return &rawAXVal{Type: "string", Value: b}
+}
+
+func boolProp(name string, v bool) rawAXProp {
+	b, _ := json.Marshal(v)
+	return rawAXProp{Name: name, Value: rawAXVal{Type: "boolean", Value: b}}
+}
+
+func TestSnapshotSchemaArabicRTLAndTruncationLimit(t *testing.T) {
+	longArabicName := strings.Repeat("أ", 300)
+	nodes := []rawAXNode{
+		{NodeID: "1", Role: strVal("RootWebArea"), ChildIDs: []string{"2", "3", "4"}},
+		{NodeID: "2", ParentID: "1", Role: strVal("heading"), Name: strVal("نموذج \u202Etxt.exe"), BackendDOMNodeID: 10},
+		{NodeID: "3", ParentID: "1", Role: strVal("StaticText"), Name: strVal("می\u200cخواهم " + longArabicName), BackendDOMNodeID: 11},
+		{NodeID: "4", ParentID: "1", Role: strVal("button"), Name: strVal("إرسال"), BackendDOMNodeID: 12},
+	}
+
+	built, err := buildSnapshot(
+		"s_1", "t_1", "snap_0001", 1,
+		"https://example.com/rtl", "صفحة\u202Eاختبار",
+		nodes,
+		func(id int64) (domNodeInfo, error) {
+			return domNodeInfo{Tag: "button", Attrs: map[string]string{}}, nil
+		},
+		NewStickyRedactor(),
+		SnapshotMaxBytes,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(built.rawJSON) > SnapshotMaxBytes {
+		t.Fatalf("raw JSON len = %d > %d", len(built.rawJSON), SnapshotMaxBytes)
+	}
+	if !built.snap.UntrustedData || built.snap.SchemaVersion != 1 || built.snap.StatusCode != nil {
+		t.Fatalf("unexpected envelope: %+v", built.snap)
+	}
+	if strings.ContainsRune(string(built.rawJSON), 0x202E) {
+		t.Fatal("U+202E leaked into JSON snapshot")
+	}
+	if !strings.Contains(string(built.rawJSON), "می\u200cخواهم") {
+		t.Fatal("U+200C ZWNJ must be preserved")
+	}
+	if !built.snap.Nodes[0].NameSanitized {
+		t.Error("expected name_sanitized=true on bidi-stripped heading")
+	}
+	if !built.snap.Nodes[1].NameTruncated || len([]rune(built.snap.Nodes[1].Name)) != NameMaxRunes {
+		t.Errorf("expected name_truncated=true and %d runes, got truncated=%v runes=%d",
+			NameMaxRunes, built.snap.Nodes[1].NameTruncated, len([]rune(built.snap.Nodes[1].Name)))
+	}
+
+	// Test 51200-byte cap and priority pruning.
+	bigNodes := []rawAXNode{{NodeID: "root", Role: strVal("RootWebArea")}}
+	for i := 0; i < 400; i++ {
+		id := fmt.Sprintf("p_%d", i)
+		bigNodes[0].ChildIDs = append(bigNodes[0].ChildIDs, id)
+		bigNodes = append(bigNodes, rawAXNode{
+			NodeID: id, ParentID: "root", Role: strVal("paragraph"),
+			Name: strVal(fmt.Sprintf("فقرة %03d ", i) + strings.Repeat("نص", 80)),
+		})
+	}
+	bigNodes[0].ChildIDs = append(bigNodes[0].ChildIDs, "btn_keep")
+	bigNodes = append(bigNodes, rawAXNode{
+		NodeID: "btn_keep", ParentID: "root", Role: strVal("button"),
+		Name: strVal("زر مهم"), BackendDOMNodeID: 999,
+	})
+
+	truncBuilt, err := buildSnapshot(
+		"s_1", "t_1", "snap_0002", 2,
+		"https://example.com/huge", "Huge",
+		bigNodes,
+		func(int64) (domNodeInfo, error) { return domNodeInfo{Tag: "button"}, nil },
+		NewStickyRedactor(),
+		SnapshotMaxBytes,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(truncBuilt.rawJSON) > SnapshotMaxBytes {
+		t.Fatalf("truncated JSON still exceeds limit: %d > %d", len(truncBuilt.rawJSON), SnapshotMaxBytes)
+	}
+	if !truncBuilt.snap.Truncated || truncBuilt.snap.OmittedCount <= 0 || truncBuilt.snap.StatusCode == nil || *truncBuilt.snap.StatusCode != "SNAPSHOT_TRUNCATED" {
+		t.Fatalf("expected SNAPSHOT_TRUNCATED metadata, got truncated=%v omitted=%d status=%v",
+			truncBuilt.snap.Truncated, truncBuilt.snap.OmittedCount, truncBuilt.snap.StatusCode)
+	}
+	keptButton := false
+	for _, n := range truncBuilt.snap.Nodes {
+		if n.Name == "زر مهم" {
+			keptButton = true
+		}
+	}
+	if !keptButton {
+		t.Error("high-priority interactive button should survive priority pruning")
+	}
+
+	// Envelope exceeding maxBytes with 0 nodes must return explicit error.
+	_, err = buildSnapshot(
+		"s_1", "t_1", "snap_0003", 3,
+		"https://example.com/"+strings.Repeat("a", SnapshotMaxBytes+100), "Title",
+		[]rawAXNode{{NodeID: "1", Role: strVal("RootWebArea")}},
+		func(int64) (domNodeInfo, error) { return domNodeInfo{}, nil },
+		NewStickyRedactor(),
+		SnapshotMaxBytes,
+	)
+	if !errors.Is(err, ErrSnapshotEnvelopeTooLarge) {
+		t.Fatalf("err = %v, want ErrSnapshotEnvelopeTooLarge", err)
+	}
+}
+
+func TestStickyRedactionAndUninspectableFailClosed(t *testing.T) {
+	red := NewStickyRedactor()
+	nodes := []rawAXNode{
+		{NodeID: "1", Role: strVal("RootWebArea"), ChildIDs: []string{"pw", "cc", "otp", "plain", "broken"}},
+		{NodeID: "pw", ParentID: "1", Role: strVal("textbox"), Name: strVal("Password"), Value: strVal("••••••••••••"), BackendDOMNodeID: 100},
+		{NodeID: "cc", ParentID: "1", Role: strVal("textbox"), Name: strVal("Card"), Value: strVal("4111111111111111"), BackendDOMNodeID: 101},
+		{NodeID: "otp", ParentID: "1", Role: strVal("textbox"), Name: strVal("OTP"), Value: strVal("654321"), BackendDOMNodeID: 102},
+		{NodeID: "plain", ParentID: "1", Role: strVal("textbox"), Name: strVal("Name"), Value: strVal("Ahmad"), BackendDOMNodeID: 103},
+		{NodeID: "broken", ParentID: "1", Role: strVal("textbox"), Name: strVal("Mystery"), Value: strVal("must-not-leak"), BackendDOMNodeID: 104},
+	}
+
+	domByID := map[int64]domNodeInfo{
+		100: {Tag: "input", Attrs: map[string]string{"type": "password", "autocomplete": "current-password"}},
+		101: {Tag: "input", Attrs: map[string]string{"type": "text", "autocomplete": "cc-number"}},
+		102: {Tag: "input", Attrs: map[string]string{"type": "text", "autocomplete": "one-time-code"}},
+		103: {Tag: "input", Attrs: map[string]string{"type": "text"}},
+	}
+	describe := func(id int64) (domNodeInfo, error) {
+		if id == 104 {
+			return domNodeInfo{}, errors.New("DOM.describeNode failed")
+		}
+		return domByID[id], nil
+	}
+
+	b1, err := buildSnapshot("s_1", "t_1", "snap_0001", 1, "https://example.com", "Login", nodes, describe, red, SnapshotMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"••••", "4111111111111111", "654321", "must-not-leak", "[REDACTED]"} {
+		if bytes.Contains(b1.rawJSON, []byte(secret)) {
+			t.Fatalf("snapshot leaked %q: %s", secret, b1.rawJSON)
+		}
+	}
+	// Check redacted flags: pw(0), cc(1), otp(2), broken(4) must have Redacted=true and Value="".
+	for _, idx := range []int{0, 1, 2, 4} {
+		n := b1.snap.Nodes[idx]
+		if !n.Redacted || n.Value != "" {
+			t.Errorf("node[%d] (%s) must be redacted with empty value, got %+v", idx, n.Name, n)
+		}
+	}
+	if b1.snap.Nodes[3].Redacted || b1.snap.Nodes[3].Value != "Ahmad" {
+		t.Errorf("plain field altered: %+v", b1.snap.Nodes[3])
+	}
+
+	// Simulate "Show password" toggling backendNodeID 100 from type="password" to type="text"
+	// within the SAME document (generation=2). Sticky redaction must keep it redacted!
+	domByID[100] = domNodeInfo{Tag: "input", Attrs: map[string]string{"type": "text"}}
+	nodes[1].Value = strVal("revealed-password-123")
+	b2, err := buildSnapshot("s_1", "t_1", "snap_0002", 2, "https://example.com", "Login", nodes, describe, red, SnapshotMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(b2.rawJSON, []byte("revealed-password-123")) {
+		t.Fatal("sticky redaction failed after password->text toggle")
+	}
+	if !b2.snap.Nodes[0].Redacted || b2.snap.Nodes[0].Value != "" {
+		t.Fatalf("node 100 must remain redacted after password->text toggle: %+v", b2.snap.Nodes[0])
+	}
+
+	// Navigating to a NEW document clears sticky redaction so reused backendNodeID=100
+	// on an unrelated benign text field is not misclassified.
+	red.ResetDocument()
+	nodes[1].Value = strVal("search query")
+	b3, err := buildSnapshot("s_1", "t_1", "snap_0003", 3, "https://example.com/search", "Search", nodes[:2], describe, red, SnapshotMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b3.snap.Nodes[0].Redacted || b3.snap.Nodes[0].Value != "search query" {
+		t.Fatalf("reused backendNodeID in new document should not inherit prior doc redaction: %+v", b3.snap.Nodes[0])
+	}
+
+	// Human text formatting includes untrusted boundary tags.
+	ht := FormatHumanText(b1.snap)
+	if !strings.Contains(ht, "<<UNTRUSTED:") || !strings.Contains(ht, "<</UNTRUSTED:") || !strings.Contains(ht, "[redacted]") {
+		t.Fatalf("unexpected FormatHumanText output:\n%s", ht)
+	}
+}
+
+func TestExportedAgentAPIDoesNotExposeCDP(t *testing.T) {
+	var checkType func(reflect.Type)
+	visited := map[reflect.Type]bool{}
+	checkType = func(rt reflect.Type) {
+		if rt == nil || visited[rt] {
+			return
+		}
+		visited[rt] = true
+		if strings.Contains(rt.PkgPath(), "internal/cdp") {
+			t.Fatalf("exported agent API exposes internal/cdp type: %s.%s", rt.PkgPath(), rt.Name())
+		}
+		switch rt.Kind() {
+		case reflect.Pointer, reflect.Slice, reflect.Array, reflect.Chan, reflect.Map:
+			checkType(rt.Elem())
+			if rt.Kind() == reflect.Map {
+				checkType(rt.Key())
+			}
+		case reflect.Struct:
+			for i := 0; i < rt.NumField(); i++ {
+				f := rt.Field(i)
+				if f.IsExported() {
+					checkType(f.Type)
+				}
+			}
+		}
+	}
+
+	agentType := reflect.TypeOf(&Agent{})
+	for i := 0; i < agentType.NumMethod(); i++ {
+		m := agentType.Method(i)
+		for j := 0; j < m.Type.NumIn(); j++ {
+			checkType(m.Type.In(j))
+		}
+		for j := 0; j < m.Type.NumOut(); j++ {
+			checkType(m.Type.Out(j))
+		}
+	}
+}
