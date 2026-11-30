@@ -114,9 +114,12 @@ func (f *unixFakeSession) Extract(ctx context.Context) (*agent.ExtractResult, er
 }
 
 func (f *unixFakeSession) ExtractWithOptions(_ context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error) {
-	fmtStr := string(opts.Format)
+	fmtStr := strings.ToLower(strings.TrimSpace(string(opts.Format)))
 	if fmtStr == "" {
 		fmtStr = string(agent.ExtractFormatText)
+	}
+	if fmtStr != string(agent.ExtractFormatText) && fmtStr != string(agent.ExtractFormatMarkdown) {
+		return nil, safety.NewPolicyDenied("INVALID_EXTRACT_FORMAT", "unsupported extract format")
 	}
 	md := ""
 	if fmtStr == string(agent.ExtractFormatMarkdown) {

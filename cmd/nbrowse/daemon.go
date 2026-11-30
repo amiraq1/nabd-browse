@@ -504,11 +504,18 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 		if err := json.Unmarshal(req.Payload, &in); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
+		fmtStr := strings.ToLower(strings.TrimSpace(in.Format))
+		if fmtStr == "" {
+			fmtStr = string(agent.ExtractFormatText)
+		}
+		if fmtStr != string(agent.ExtractFormatText) && fmtStr != string(agent.ExtractFormatMarkdown) {
+			return ipcResponse{OK: false, Error: toSafetyError(safety.NewPolicyDenied("INVALID_EXTRACT_FORMAT", fmt.Sprintf("unsupported extract format %q (expected text or markdown)", in.Format)))}
+		}
 		sess, err := d.getSession(in.SessionID)
 		if err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
-		res, eerr := sess.ExtractWithOptions(ctx, agent.ExtractOptions{Format: agent.ExtractFormat(in.Format)})
+		res, eerr := sess.ExtractWithOptions(ctx, agent.ExtractOptions{Format: agent.ExtractFormat(fmtStr)})
 		if eerr != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(eerr)}
 		}
