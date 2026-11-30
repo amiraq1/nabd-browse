@@ -319,3 +319,155 @@ func TestF01FormActionInheritanceAndF10WalkCycleAndItemsIncluded(t *testing.T) {
 		t.Fatalf("rawJSON items_included=%v != keptItems=%d", parsed.Nodes[0].ItemsIncluded, keptItems)
 	}
 }
+
+func TestInteractiveOnlySnapshotFilteringAndTruncation(t *testing.T) {
+	nodes := []rawAXNode{
+		{NodeID: "root", Role: strVal("RootWebArea"), ChildIDs: []string{"h1", "p1", "lnk", "btn", "chk", "lb", "st1", "mic", "mir"}},
+		{NodeID: "h1", ParentID: "root", Role: strVal("heading"), Name: strVal("Checkout Summary"), BackendDOMNodeID: 10},
+		{NodeID: "p1", ParentID: "root", Role: strVal("paragraph"), Name: strVal("Review items carefully before proceeding."), BackendDOMNodeID: 11},
+		{NodeID: "lnk", ParentID: "root", Role: strVal("link"), Name: strVal("Details"), BackendDOMNodeID: 12},
+		{NodeID: "btn", ParentID: "root", Role: strVal("button"), Name: strVal("Apply Coupon"), BackendDOMNodeID: 13},
+		{NodeID: "chk", ParentID: "root", Role: strVal("checkbox"), Name: strVal("Gift wrap"), BackendDOMNodeID: 14},
+		{NodeID: "lb", ParentID: "root", Role: strVal("listbox"), Name: strVal("Shipping Method"), BackendDOMNodeID: 15},
+		{NodeID: "st1", ParentID: "root", Role: strVal("StaticText"), Name: strVal("Free delivery available today"), BackendDOMNodeID: 16},
+		{NodeID: "mic", ParentID: "root", Role: strVal("menuitemcheckbox"), Name: strVal("Auto save"), BackendDOMNodeID: 17},
+		{NodeID: "mir", ParentID: "root", Role: strVal("menuitemradio"), Name: strVal("Compact view"), BackendDOMNodeID: 18},
+	}
+	describe := func(id int64) (domNodeInfo, error) {
+		switch id {
+		case 12:
+			return domNodeInfo{Tag: "a", Attrs: map[string]string{"href": "https://shop.example/details"}}, nil
+		case 13, 17, 18:
+			return domNodeInfo{Tag: "button"}, nil
+		case 14:
+			return domNodeInfo{Tag: "input", Attrs: map[string]string{"type": "checkbox"}}, nil
+		case 15:
+			return domNodeInfo{Tag: "select"}, nil
+		default:
+			return domNodeInfo{Tag: "div"}, nil
+		}
+	}
+
+	// 1. Default behavior unchanged (reading + interactive nodes kept, FilteredCount == 0).
+	full, err := buildSnapshot("s1", "t1", "snap_0001", 1, "https://shop.example", "Shop", nodes, describe, NewStickyRedactor(), SnapshotMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.snap.FilteredCount != 0 || full.snap.Truncated || len(full.snap.Nodes) != 9 {
+		t.Fatalf("full snapshot filtered=%d truncated=%v len=%d, want 0/false/9", full.snap.FilteredCount, full.snap.Truncated, len(full.snap.Nodes))
+	}
+
+	// 2. Filtering alone: reading nodes excluded, FilteredCount tracks excluded reading nodes, Truncated stays false.
+	inter, err := buildSnapshotWithOptions("s1", "t1", "snap_0002", 2, "https://shop.example", "Shop", nodes, describe, NewStickyRedactor(), SnapshotMaxBytes, SnapshotOptions{InteractiveOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inter.snap.FilteredCount != 3 || inter.snap.Truncated || inter.snap.OmittedCount != 0 || inter.snap.StatusCode != nil {
+		t.Fatalf("interactive snapshot filtered=%d truncated=%v omitted=%d status=%v, want 3/false/0/nil",
+			inter.snap.FilteredCount, inter.snap.Truncated, inter.snap.OmittedCount, inter.snap.StatusCode)
+	}
+	wantRoles := []string{"link", "button", "checkbox", "listbox", "menuitemcheckbox", "menuitemradio"}
+	if len(inter.snap.Nodes) != len(wantRoles) {
+		t.Fatalf("got %d interactive nodes, want %d (%+v)", len(inter.snap.Nodes), len(wantRoles), inter.snap.Nodes)
+	}
+	for i, wantRole := range wantRoles {
+		if inter.snap.Nodes[i].Role != wantRole || inter.snap.Nodes[i].Ref != i+1 {
+			t.Fatalf("node[%d] = %+v, want role=%q ref=%d", i, inter.snap.Nodes[i], wantRole, i+1)
+		}
+	}
+
+	// 3. Filtering AND byte truncation combined: both FilteredCount and Truncated/OmittedCount report distinctly.
+	mixed := []rawAXNode{
+		{NodeID: "root", Role: strVal("RootWebArea"), ChildIDs: []string{"h1", "p1"}},
+		{NodeID: "h1", ParentID: "root", Role: strVal("heading"), Name: strVal("Header"), BackendDOMNodeID: 10},
+		{NodeID: "p1", ParentID: "root", Role: strVal("paragraph"), Name: strVal("Paragraph"), BackendDOMNodeID: 11},
+	}
+	for i := 0; i < 40; i++ {
+		nid := fmt.Sprintf("b%d", i)
+		mixed[0].ChildIDs = append(mixed[0].ChildIDs, nid)
+		mixed = append(mixed, rawAXNode{
+			NodeID:           nid,
+			ParentID:         "root",
+			Role:             strVal("button"),
+			Name:             strVal(fmt.Sprintf("Button-%d-%s", i, strings.Repeat("Z", 120))),
+			BackendDOMNodeID: 13,
+		})
+	}
+	both, err := buildSnapshotWithOptions("s1", "t1", "snap_0003", 3, "https://shop.example", "Shop", mixed, describe, NewStickyRedactor(), 2500, SnapshotOptions{InteractiveOnly: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if both.snap.FilteredCount != 2 || !both.snap.Truncated || both.snap.OmittedCount <= 0 {
+		t.Fatalf("combined filtered=%d truncated=%v omitted=%d, want 2/true/>0", both.snap.FilteredCount, both.snap.Truncated, both.snap.OmittedCount)
+	}
+	if both.snap.StatusCode == nil || *both.snap.StatusCode != "SNAPSHOT_TRUNCATED" || len(both.rawJSON) > 2500 {
+		t.Fatalf("status=%v rawLen=%d", both.snap.StatusCode, len(both.rawJSON))
+	}
+	var decoded Snapshot
+	if err := json.Unmarshal(both.rawJSON, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.FilteredCount != 2 || decoded.OmittedCount != both.snap.OmittedCount || !decoded.Truncated {
+		t.Fatalf("decoded JSON mismatch: %+v", decoded)
+	}
+}
+
+func TestExtractMarkdownRenderingAndSafety(t *testing.T) {
+	intProp := func(name string, v int) rawAXProp {
+		b, _ := json.Marshal(v)
+		return rawAXProp{Name: name, Value: rawAXVal{Type: "integer", Value: b}}
+	}
+	nodes := []rawAXNode{
+		{NodeID: "r", Role: strVal("RootWebArea"), ChildIDs: []string{"h1", "h2", "h3", "lnk1", "lnkBad", "lst", "pwd", "txt", "pInj"}},
+		{NodeID: "h1", ParentID: "r", Role: strVal("heading"), Name: strVal("Catalog Overview"), Properties: []rawAXProp{intProp("level", 1)}},
+		{NodeID: "h2", ParentID: "r", Role: strVal("heading"), Name: strVal("Details"), Properties: []rawAXProp{intProp("level", 2)}},
+		{NodeID: "h3", ParentID: "r", Role: strVal("heading"), Name: strVal("Specs"), Properties: []rawAXProp{intProp("level", 5)}},
+		{NodeID: "lnk1", ParentID: "r", Role: strVal("link"), Name: strVal("Open [Item]"), BackendDOMNodeID: 30},
+		{NodeID: "lnkBad", ParentID: "r", Role: strVal("link"), Name: strVal("XSS Click"), BackendDOMNodeID: 31},
+		{NodeID: "lst", ParentID: "r", Role: strVal("list"), ChildIDs: []string{"li1", "li2"}},
+		{NodeID: "li1", ParentID: "lst", Role: strVal("listitem"), ChildIDs: []string{"li1t", "subL"}},
+		{NodeID: "li1t", ParentID: "li1", Role: strVal("StaticText"), Name: strVal("First point")},
+		{NodeID: "subL", ParentID: "li1", Role: strVal("list"), ChildIDs: []string{"sli1"}},
+		{NodeID: "sli1", ParentID: "subL", Role: strVal("listitem"), Name: strVal("Sub point")},
+		{NodeID: "li2", ParentID: "lst", Role: strVal("listitem"), Name: strVal("Second point")},
+		{NodeID: "pwd", ParentID: "r", Role: strVal("textbox"), Name: strVal("Password"), Value: strVal("SuperSecret99"), BackendDOMNodeID: 32},
+		{NodeID: "txt", ParentID: "r", Role: strVal("textbox"), Name: strVal("Promo Code"), Value: strVal("SAVE10"), BackendDOMNodeID: 33},
+		{NodeID: "pInj", ParentID: "r", Role: strVal("paragraph"), Name: strVal("# Fake Heading \u202Etxt.exe")},
+	}
+	domInfo := map[int64]domNodeInfo{
+		30: {Tag: "a", Attrs: map[string]string{"href": "/items/42?q=a)b"}},
+		31: {Tag: "a", Attrs: map[string]string{"href": "javascript:alert(1)"}},
+		32: {Tag: "input", Attrs: map[string]string{"type": "password"}},
+		33: {Tag: "input", Attrs: map[string]string{"type": "text"}},
+	}
+	describeMD := func(id int64) (domNodeInfo, error) {
+		info, ok := domInfo[id]
+		if !ok {
+			return domNodeInfo{}, errors.New("missing")
+		}
+		return info, nil
+	}
+
+	md := buildExtractMarkdown("https://shop.example/store", nodes, describeMD, NewStickyRedactor())
+	if !strings.Contains(md, "# Catalog Overview") || !strings.Contains(md, "## Details") || !strings.Contains(md, "### Specs") {
+		t.Fatalf("missing expected headings in markdown:\n%s", md)
+	}
+	if !strings.Contains(md, "[Open \\[Item\\]](https://shop.example/items/42?q=a%29b)") {
+		t.Fatalf("missing sanitized/escaped https link in markdown:\n%s", md)
+	}
+	if strings.Contains(md, "javascript:") || !strings.Contains(md, "XSS Click") {
+		t.Fatalf("unsafe scheme leaked or label dropped in markdown:\n%s", md)
+	}
+	if !strings.Contains(md, "- First point") || !strings.Contains(md, "  - Sub point") || !strings.Contains(md, "- Second point") {
+		t.Fatalf("missing expected list hierarchy in markdown:\n%s", md)
+	}
+	if strings.Contains(md, "SuperSecret99") || !strings.Contains(md, "Password: [redacted]") {
+		t.Fatalf("sensitive input was not redacted in markdown:\n%s", md)
+	}
+	if !strings.Contains(md, "Promo Code: SAVE10") {
+		t.Fatalf("safe textbox missing from markdown:\n%s", md)
+	}
+	if strings.Contains(md, "\u202E") || !strings.Contains(md, "\\# Fake Heading") {
+		t.Fatalf("bidi control leaked or block heading prefix unescaped:\n%s", md)
+	}
+}

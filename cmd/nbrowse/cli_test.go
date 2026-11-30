@@ -326,3 +326,79 @@ func TestF03AndF04CLIFillFormSecretMCPAndAudit(t *testing.T) {
 		t.Fatalf("mcp audit keys missing: %v", err)
 	}
 }
+
+func TestPhase2CLISnapshotInteractiveAndExtractMarkdown(t *testing.T) {
+	var sentOps []string
+	var sentPayloads []map[string]any
+	var errBuf bytes.Buffer
+	d := cliDeps{
+		runDirFn:     func() (string, error) { return t.TempDir(), nil },
+		ensureDaemon: func(string, time.Duration) error { return nil },
+		stdin:        strings.NewReader(""),
+		stdout:       &bytes.Buffer{},
+		stderr:       &errBuf,
+		lookupEnv: func(k string) string {
+			if k == "NBROWSE_SESSION" {
+				return "s_1"
+			}
+			return ""
+		},
+		sendIPC: func(_ string, op string, payload any) (json.RawMessage, error) {
+			sentOps = append(sentOps, op)
+			b, _ := json.Marshal(payload)
+			var m map[string]any
+			_ = json.Unmarshal(b, &m)
+			sentPayloads = append(sentPayloads, m)
+			if op == "snapshot" {
+				return json.RawMessage(`{"ok":true,"result":{"snapshot_id":"snap_i","url":"https://shop.example/","title":"Shop","untrusted_data":true,"filtered_count":2,"nodes":[]}}`), nil
+			}
+			return json.RawMessage(`{"ok":true,"result":{"url":"https://shop.example/","untrusted_data":true,"format":"markdown","markdown":"# Shop"}}`), nil
+		},
+	}
+
+	for _, args := range [][]string{
+		{"snapshot", "-i"},
+		{"snapshot", "--interactive-only"},
+	} {
+		if code := runCLI(context.Background(), args, d); code != 0 {
+			t.Fatalf("%v exit=%d (%s)", args, code, errBuf.String())
+		}
+		last := sentPayloads[len(sentPayloads)-1]
+		if last["interactive_only"] != true {
+			t.Fatalf("%v sent payload=%+v, want interactive_only=true", args, last)
+		}
+	}
+
+	for _, tc := range []struct {
+		args       []string
+		wantFormat string
+	}{
+		{[]string{"extract"}, "text"},
+		{[]string{"extract", "--markdown"}, "markdown"},
+		{[]string{"extract", "--format", "markdown"}, "markdown"},
+		{[]string{"extract", "--format=text"}, "text"},
+	} {
+		if code := runCLI(context.Background(), tc.args, d); code != 0 {
+			t.Fatalf("%v exit=%d (%s)", tc.args, code, errBuf.String())
+		}
+		last := sentPayloads[len(sentPayloads)-1]
+		if last["format"] != tc.wantFormat {
+			t.Fatalf("%v format=%v, want %q", tc.args, last["format"], tc.wantFormat)
+		}
+	}
+
+	// Unsupported format & conflicting flags fail with exit 1 without sending IPC.
+	before := len(sentPayloads)
+	for _, bad := range [][]string{
+		{"extract", "--format", "html"},
+		{"extract", "--markdown", "--format", "text"},
+	} {
+		errBuf.Reset()
+		if code := runCLI(context.Background(), bad, d); code != 1 {
+			t.Fatalf("%v exit=%d, want 1", bad, code)
+		}
+	}
+	if len(sentPayloads) != before {
+		t.Fatalf("invalid extract flags sent IPC requests")
+	}
+}

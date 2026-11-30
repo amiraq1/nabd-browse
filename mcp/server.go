@@ -54,7 +54,9 @@ type SessionHandle interface {
 	Close() error
 	Goto(ctx context.Context, in agent.GotoInput) (*agent.GotoResult, error)
 	Snapshot(ctx context.Context) (*agent.Snapshot, error)
+	SnapshotWithOptions(ctx context.Context, opts agent.SnapshotOptions) (*agent.Snapshot, error)
 	Extract(ctx context.Context) (*agent.ExtractResult, error)
+	ExtractWithOptions(ctx context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error)
 	Click(ctx context.Context, in agent.ActionInput) (*agent.ActionResult, error)
 	Fill(ctx context.Context, in agent.FillInput) (*agent.ActionResult, error)
 	FillForm(ctx context.Context, in agent.FillFormInput) (*agent.FillFormResult, error)
@@ -227,8 +229,14 @@ func (h *managedHandle) Goto(ctx context.Context, in agent.GotoInput) (*agent.Go
 func (h *managedHandle) Snapshot(ctx context.Context) (*agent.Snapshot, error) {
 	return h.m.Agent().Snapshot(ctx)
 }
+func (h *managedHandle) SnapshotWithOptions(ctx context.Context, opts agent.SnapshotOptions) (*agent.Snapshot, error) {
+	return h.m.Agent().SnapshotWithOptions(ctx, opts)
+}
 func (h *managedHandle) Extract(ctx context.Context) (*agent.ExtractResult, error) {
 	return h.m.Agent().Extract(ctx)
+}
+func (h *managedHandle) ExtractWithOptions(ctx context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error) {
+	return h.m.Agent().ExtractWithOptions(ctx, opts)
 }
 func (h *managedHandle) Click(ctx context.Context, in agent.ActionInput) (*agent.ActionResult, error) {
 	return h.m.Agent().Click(ctx, in)
@@ -670,7 +678,8 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 
 	case "browser_snapshot":
 		var in struct {
-			SessionID string `json:"session_id"`
+			SessionID       string `json:"session_id"`
+			InteractiveOnly bool   `json:"interactive_only"`
 		}
 		if err := decodeStrictArgs(rawArgs, &in); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
@@ -682,7 +691,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if !ok {
 			return toolErrorResult(unknownSessionError(in.SessionID)), nil
 		}
-		snap, err := sess.Snapshot(ctx)
+		snap, err := sess.SnapshotWithOptions(ctx, agent.SnapshotOptions{InteractiveOnly: in.InteractiveOnly})
 		if err != nil {
 			return toolErrorResult(err), nil
 		}
@@ -691,6 +700,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 	case "browser_extract":
 		var in struct {
 			SessionID string `json:"session_id"`
+			Format    string `json:"format"`
 		}
 		if err := decodeStrictArgs(rawArgs, &in); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
@@ -698,11 +708,15 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if err := requireNonEmpty("session_id", in.SessionID); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
+		normFmt := strings.ToLower(strings.TrimSpace(in.Format))
+		if normFmt != "" && normFmt != string(agent.ExtractFormatText) && normFmt != string(agent.ExtractFormatMarkdown) {
+			return nil, &rpcError{Code: -32602, Message: fmt.Sprintf("unsupported format %q (expected text or markdown)", in.Format)}
+		}
 		sess, ok := s.backend.GetSession(in.SessionID)
 		if !ok {
 			return toolErrorResult(unknownSessionError(in.SessionID)), nil
 		}
-		res, err := sess.Extract(ctx)
+		res, err := sess.ExtractWithOptions(ctx, agent.ExtractOptions{Format: agent.ExtractFormat(normFmt)})
 		if err != nil {
 			return toolErrorResult(err), nil
 		}

@@ -92,13 +92,22 @@ func MVPRegistry() []Tool {
 			Description: "Capture the current sanitized JSON accessibility tree snapshot (untrusted_data: true).",
 			InputSchema: toolSchema(map[string]any{
 				"session_id": stringProp("Target session ID."),
+				"interactive_only": map[string]any{
+					"type":        "boolean",
+					"description": "When true, return only interactive controls and report omitted reading nodes in filtered_count.",
+				},
 			}, "session_id"),
 		},
 		{
 			Name:        "browser_extract",
-			Description: "Extract sanitized readable text items from the accessibility tree without JavaScript evaluation.",
+			Description: "Extract sanitized readable content from the accessibility tree without JavaScript evaluation.",
 			InputSchema: toolSchema(map[string]any{
 				"session_id": stringProp("Target session ID."),
+				"format": map[string]any{
+					"type":        "string",
+					"enum":        []string{"text", "markdown"},
+					"description": "Extraction output format: 'text' (default) or 'markdown'.",
+				},
 			}, "session_id"),
 		},
 		{

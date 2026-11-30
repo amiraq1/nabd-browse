@@ -3,8 +3,10 @@ package test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -112,6 +115,25 @@ func TestLiveE2E(t *testing.T) {
 		}
 	})
 
+	// Start an isolated loopback canary HTTP server outside e2e.test to assert 0 hits
+	// during HTTP 302, client JS redirect, and meta-refresh blocking tests.
+	canaryLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("canary listen failed: %v", err)
+	}
+	defer canaryLn.Close()
+	var canaryHits atomic.Int32
+	canarySrv := &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			canaryHits.Add(1)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("CANARY_REACHED"))
+		}),
+	}
+	go func() { _ = canarySrv.Serve(canaryLn) }()
+	defer canarySrv.Close()
+	canaryURL := "http://" + canaryLn.Addr().String()
+
 	// Setup isolated scoped test handler for e2e.test (no global loopback relaxation).
 	fs := http.FileServer(http.Dir(pagesDir))
 	testHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -119,6 +141,22 @@ func TestLiveE2E(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.WriteHeader(http.StatusOK)
 			fmt.Fprintf(w, "<!doctype html><html><body><h1>تم الاستلام: %s</h1></body></html>", r.URL.Path)
+			return
+		}
+		switch r.URL.Path {
+		case "/redirect-private-http":
+			http.Redirect(w, r, canaryURL+"/http-redirect", http.StatusFound)
+			return
+		case "/redirect-private.html", "/meta-refresh-private.html":
+			name := strings.TrimPrefix(r.URL.Path, "/")
+			data, err := os.ReadFile(filepath.Join(pagesDir, name))
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			body := strings.ReplaceAll(string(data), "http://127.0.0.1:9", canaryURL)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(body))
 			return
 		}
 		fs.ServeHTTP(w, r)
@@ -524,7 +562,186 @@ func TestLiveE2E(t *testing.T) {
 		}
 	})
 
-	// 7. Close session (flushes checkpoint & closes audit log), then verify entire HMAC chain.
+	// 7. F-13: HTTP 302 and client-side redirect to private loopback canary blocked
+	t.Run("RedirectToPrivateBlocked", func(t *testing.T) {
+		canaryHits.Store(0)
+		_, err := sess.Goto(ctx, "http://e2e.test/redirect-private-http")
+		if err == nil {
+			t.Fatal("Goto /redirect-private-http succeeded, want SSRF_BLOCKED")
+		}
+		var be *nabdbrowse.Error
+		if !errors.As(err, &be) || be.Code != nabdbrowse.ErrCodeSSRFBlocked {
+			t.Errorf("Goto /redirect-private-http err = %v, want SSRF_BLOCKED", err)
+		}
+
+		// Also load static fixture redirect-private.html whose script/link targets canaryURL.
+		if _, err := sess.Goto(ctx, "http://e2e.test/redirect-private.html"); err != nil {
+			if !errors.As(err, &be) || (be.Code != nabdbrowse.ErrCodeSSRFBlocked && be.Code != nabdbrowse.ErrCodePolicyDenied) {
+				t.Fatalf("Goto /redirect-private.html unexpected err = %v", err)
+			}
+		} else {
+			time.Sleep(300 * time.Millisecond)
+			snap, err := sess.Snapshot(ctx)
+			if err != nil {
+				t.Fatalf("Snapshot after redirect-private.html failed: %v", err)
+			}
+			if strings.HasPrefix(snap.URL, canaryURL) {
+				t.Errorf("browser navigated to private canary URL %q", snap.URL)
+			}
+		}
+		if hits := canaryHits.Load(); hits != 0 {
+			t.Errorf("canaryHits = %d, want 0 (egress guard leaked redirect)", hits)
+		}
+	})
+
+	// 8. F-13: Meta refresh to private loopback canary blocked
+	t.Run("MetaRefreshToPrivateBlocked", func(t *testing.T) {
+		canaryHits.Store(0)
+		if _, err := sess.Goto(ctx, "http://e2e.test/meta-refresh-private.html"); err != nil {
+			var be *nabdbrowse.Error
+			if !errors.As(err, &be) || (be.Code != nabdbrowse.ErrCodeSSRFBlocked && be.Code != nabdbrowse.ErrCodePolicyDenied) {
+				t.Fatalf("Goto /meta-refresh-private.html unexpected err = %v", err)
+			}
+		} else {
+			time.Sleep(350 * time.Millisecond)
+			snap, err := sess.Snapshot(ctx)
+			if err != nil {
+				t.Fatalf("Snapshot after meta-refresh-private.html failed: %v", err)
+			}
+			if strings.HasPrefix(snap.URL, canaryURL) {
+				t.Errorf("browser meta-refreshed to private canary URL %q", snap.URL)
+			}
+		}
+		if hits := canaryHits.Load(); hits != 0 {
+			t.Errorf("canaryHits = %d, want 0 (egress guard leaked meta refresh)", hits)
+		}
+	})
+
+	// 9. F-13 + Phase 2: huge-page.html truncation, InteractiveOnly snapshot, and Markdown Extract
+	t.Run("HugePageTruncationInteractiveAndMarkdown", func(t *testing.T) {
+		if _, err := sess.Goto(ctx, "http://e2e.test/huge-page.html"); err != nil {
+			t.Fatalf("Goto /huge-page.html failed: %v", err)
+		}
+		fullSnap, err := sess.Snapshot(ctx)
+		if err != nil {
+			t.Fatalf("full Snapshot huge-page failed: %v", err)
+		}
+		if !fullSnap.Truncated || fullSnap.OmittedCount <= 0 {
+			t.Errorf("fullSnap truncated=%v omitted=%d, want truncated=true & omitted>0", fullSnap.Truncated, fullSnap.OmittedCount)
+		}
+		if fullSnap.StatusCode == nil || *fullSnap.StatusCode != "SNAPSHOT_TRUNCATED" {
+			t.Errorf("fullSnap.StatusCode = %v, want SNAPSHOT_TRUNCATED", fullSnap.StatusCode)
+		}
+		rawFull, err := json.Marshal(fullSnap)
+		if err != nil {
+			t.Fatalf("json.Marshal fullSnap: %v", err)
+		}
+		if len(rawFull) > 51200 {
+			t.Errorf("marshaled huge-page snapshot len = %d, exceeds 51200", len(rawFull))
+		}
+
+		interSnap, err := sess.SnapshotWithOptions(ctx, nabdbrowse.SnapshotOptions{InteractiveOnly: true})
+		if err != nil {
+			t.Fatalf("SnapshotWithOptions(InteractiveOnly) failed: %v", err)
+		}
+		if interSnap.Truncated || interSnap.OmittedCount != 0 {
+			t.Errorf("InteractiveOnly snapshot truncated=%v omitted=%d, want false & 0", interSnap.Truncated, interSnap.OmittedCount)
+		}
+		if interSnap.FilteredCount <= 0 {
+			t.Errorf("InteractiveOnly FilteredCount = %d, want > 0", interSnap.FilteredCount)
+		}
+		foundInteractiveBtn := false
+		for _, n := range interSnap.Nodes {
+			if n.Role == "button" && strings.Contains(n.Name, "First Interactive Action") {
+				foundInteractiveBtn = true
+			}
+			if n.Role == "paragraph" || n.Role == "heading" {
+				t.Errorf("InteractiveOnly snapshot leaked reading node %+v", n)
+			}
+		}
+		if !foundInteractiveBtn {
+			t.Errorf("InteractiveOnly snapshot missing 'First Interactive Action' button")
+		}
+
+		mdExt, err := sess.ExtractWithOptions(ctx, nabdbrowse.ExtractOptions{Format: nabdbrowse.ExtractFormatMarkdown})
+		if err != nil {
+			t.Fatalf("ExtractWithOptions(markdown) failed: %v", err)
+		}
+		if mdExt.Format != string(nabdbrowse.ExtractFormatMarkdown) || !mdExt.UntrustedData {
+			t.Errorf("mdExt format=%q untrusted=%v, want markdown & true", mdExt.Format, mdExt.UntrustedData)
+		}
+		if !strings.Contains(mdExt.Markdown, "# Documentation Archive") || !strings.Contains(mdExt.Markdown, "[Docs Home](http://e2e.test/docs-home)") {
+			t.Errorf("unexpected Markdown extract output:\n%s", mdExt.Markdown)
+		}
+	})
+
+	// 10. F-13 + Phase 2: obscured-button.html shared NOT_INTERACTABLE gate
+	t.Run("ObscuredAndDisabledNotInteractable", func(t *testing.T) {
+		if _, err := sess.Goto(ctx, "http://e2e.test/obscured-button.html"); err != nil {
+			t.Fatalf("Goto /obscured-button.html failed: %v", err)
+		}
+		snap, err := sess.Snapshot(ctx)
+		if err != nil {
+			t.Fatalf("Snapshot obscured-button failed: %v", err)
+		}
+		var obscuredRef, inputRef, selectRef, disabledRef, ariaDisabledRef nabdbrowse.Ref
+		for _, n := range snap.Nodes {
+			switch {
+			case n.Role == "button" && strings.Contains(n.Name, "Show Details"):
+				obscuredRef = snap.Ref(n.Ref)
+			case n.Role == "textbox" && strings.Contains(n.Name, "Search Notes"):
+				inputRef = snap.Ref(n.Ref)
+			case n.Role == "combobox" && strings.Contains(n.Name, "Category Filter"):
+				selectRef = snap.Ref(n.Ref)
+			case n.Role == "button" && n.Name == "Disabled Action":
+				disabledRef = snap.Ref(n.Ref)
+			case n.Role == "button" && n.Name == "Aria Disabled Action":
+				ariaDisabledRef = snap.Ref(n.Ref)
+			}
+		}
+		if obscuredRef.Number() == 0 || inputRef.Number() == 0 || selectRef.Number() == 0 || disabledRef.Number() == 0 || ariaDisabledRef.Number() == 0 {
+			t.Fatalf("missing expected obscured-button refs: obscured=%d input=%d select=%d disabled=%d ariaDisabled=%d (nodes=%+v)",
+				obscuredRef.Number(), inputRef.Number(), selectRef.Number(), disabledRef.Number(), ariaDisabledRef.Number(), snap.Nodes)
+		}
+
+		for _, tc := range []struct {
+			name string
+			fn   func() error
+		}{
+			{"ClickObscuredButton", func() error { _, e := sess.Click(ctx, obscuredRef); return e }},
+			{"FillObscuredInput", func() error { _, e := sess.Fill(ctx, inputRef, "hello"); return e }},
+			{"SelectObscuredCombobox", func() error { _, e := sess.Select(ctx, selectRef, "beta"); return e }},
+			{"ClickDisabledButton", func() error { _, e := sess.Click(ctx, disabledRef); return e }},
+			{"ClickAriaDisabledButton", func() error { _, e := sess.Click(ctx, ariaDisabledRef); return e }},
+		} {
+			err := tc.fn()
+			if err == nil {
+				t.Errorf("%s succeeded, want NOT_INTERACTABLE", tc.name)
+				continue
+			}
+			var be *nabdbrowse.Error
+			if !errors.As(err, &be) || be.Code != nabdbrowse.ErrCodeNotInteractable {
+				t.Errorf("%s err = %v, want NOT_INTERACTABLE", tc.name, err)
+			}
+		}
+
+		afterSnap, err := sess.Snapshot(ctx)
+		if err != nil {
+			t.Fatalf("Snapshot after obscured clicks failed: %v", err)
+		}
+		sawZeroClicks := false
+		for _, n := range afterSnap.Nodes {
+			if strings.Contains(n.Name, "clicks:0") {
+				sawZeroClicks = true
+				break
+			}
+		}
+		if !sawZeroClicks {
+			t.Errorf("click handler fired despite overlay; nodes=%+v", afterSnap.Nodes)
+		}
+	})
+
+	// 11. Close session (flushes checkpoint & closes audit log), then verify entire HMAC chain.
 	if err := sess.Close(); err != nil {
 		t.Fatalf("sess.Close failed: %v", err)
 	}

@@ -35,6 +35,21 @@ func (v *rawAXVal) asString() string {
 	return string(v.Value)
 }
 
+func (v *rawAXVal) asInt() (int, bool) {
+	if v == nil || len(v.Value) == 0 {
+		return 0, false
+	}
+	var n int
+	if json.Unmarshal(v.Value, &n) == nil {
+		return n, true
+	}
+	var f float64
+	if json.Unmarshal(v.Value, &f) == nil {
+		return int(f), true
+	}
+	return 0, false
+}
+
 type rawAXProp struct {
 	Name  string   `json:"name"`
 	Value rawAXVal `json:"value"`
@@ -144,37 +159,7 @@ func (c *cdpClient) DescribeNode(ctx context.Context, sessionID string, backendN
 	return info, nil
 }
 
-func (c *cdpClient) ClickNode(ctx context.Context, sessionID string, backendNodeID int64) error {
-	if err := c.conn.Call(ctx, sessionID, "DOM.scrollIntoViewIfNeeded", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
-		return notInteractableErr("element could not be scrolled into view")
-	}
-	var quads struct {
-		Quads [][]float64 `json:"quads"`
-	}
-	if err := c.conn.Call(ctx, sessionID, "DOM.getContentQuads", map[string]any{"backendNodeId": backendNodeID}, &quads); err != nil || len(quads.Quads) == 0 || len(quads.Quads[0]) < 8 {
-		return notInteractableErr("element has no visible layout box")
-	}
-	q := quads.Quads[0]
-	x := (q[0] + q[2] + q[4] + q[6]) / 4
-	y := (q[1] + q[3] + q[5] + q[7]) / 4
-
-	for _, typ := range []string{"mouseMoved", "mousePressed", "mouseReleased"} {
-		params := map[string]any{"type": typ, "x": x, "y": y}
-		if typ != "mouseMoved" {
-			params["button"] = "left"
-			params["clickCount"] = 1
-		}
-		if err := c.conn.Call(ctx, sessionID, "Input.dispatchMouseEvent", params, nil); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (c *cdpClient) InsertText(ctx context.Context, sessionID string, backendNodeID int64, text string) error {
-	if err := c.conn.Call(ctx, sessionID, "DOM.focus", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
-		return notInteractableErr("element could not be focused")
-	}
+func (c *cdpClient) withResolvedObject(ctx context.Context, sessionID string, backendNodeID int64, fn func(objectID string) error) error {
 	var rn struct {
 		Object struct {
 			ObjectID string `json:"objectId"`
@@ -188,100 +173,267 @@ func (c *cdpClient) InsertText(ctx context.Context, sessionID string, backendNod
 		defer cancel()
 		_ = c.conn.Call(rctx, sessionID, "Runtime.releaseObject", map[string]any{"objectId": rn.Object.ObjectID}, nil)
 	}()
-	var out struct {
-		Result struct {
-			Value string `json:"value"`
-		} `json:"result"`
+	return fn(rn.Object.ObjectID)
+}
+
+// ensureInteractable scrolls the node into view, verifies non-zero layout quads,
+// resolves its DOM object, and checks visibility, disabled/aria-disabled, and
+// hit-test occlusion (including shadow DOM boundaries) right before dispatch.
+// Note: DOM checks before dispatch reduce accidental clicks/fills on obscured or
+// disabled elements but cannot eliminate all races if page scripts mutate state
+// between verification and event delivery.
+func (c *cdpClient) ensureInteractable(ctx context.Context, sessionID string, backendNodeID int64, fn func(objectID string, x, y float64) error) error {
+	if err := c.conn.Call(ctx, sessionID, "DOM.scrollIntoViewIfNeeded", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
+		return notInteractableErr("element could not be scrolled into view")
 	}
-	// Clear any existing value and verify focus remains on the target element
-	// before dispatching Input.insertText (without passing text into JS).
-	const prepFn = `function(){
-		if (this.disabled || this.readOnly) return "not_interactable";
-		const doc = this.ownerDocument || document;
-		const activeEl = () => {
-			const root = typeof this.getRootNode === "function" ? this.getRootNode() : doc;
-			return (root && root.activeElement) ? root.activeElement : doc.activeElement;
-		};
-		if (typeof this.focus === "function") { this.focus(); }
-		let cur = activeEl();
-		if (cur !== this && !this.contains(cur)) {
-			return "not_focused";
+	var quads struct {
+		Quads [][]float64 `json:"quads"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "DOM.getContentQuads", map[string]any{"backendNodeId": backendNodeID}, &quads); err != nil || len(quads.Quads) == 0 || len(quads.Quads[0]) < 8 {
+		return notInteractableErr("element has no visible layout box")
+	}
+	q := quads.Quads[0]
+	minX, maxX := q[0], q[0]
+	minY, maxY := q[1], q[1]
+	for i := 2; i < 8; i += 2 {
+		if q[i] < minX {
+			minX = q[i]
 		}
-		if ("value" in this) {
-			this.value = "";
-			this.dispatchEvent(new Event("input", {bubbles: true}));
-		} else if (this.isContentEditable) {
+		if q[i] > maxX {
+			maxX = q[i]
+		}
+		if q[i+1] < minY {
+			minY = q[i+1]
+		}
+		if q[i+1] > maxY {
+			maxY = q[i+1]
+		}
+	}
+	if maxX-minX <= 0 || maxY-minY <= 0 {
+		return notInteractableErr("element has zero visible dimensions")
+	}
+	x := (q[0] + q[2] + q[4] + q[6]) / 4
+	y := (q[1] + q[3] + q[5] + q[7]) / 4
+
+	return c.withResolvedObject(ctx, sessionID, backendNodeID, func(objID string) error {
+		const checkFn = `function(){
+			if (this.disabled || (typeof this.matches === "function" && this.matches(":disabled"))) {
+				return "disabled";
+			}
+			const ad = typeof this.getAttribute === "function" ? this.getAttribute("aria-disabled") : "";
+			if (ad && String(ad).trim().toLowerCase() === "true") {
+				return "aria_disabled";
+			}
+			const doc = this.ownerDocument || document;
 			const win = doc.defaultView || window;
-			const sel = win.getSelection ? win.getSelection() : null;
-			if (sel) {
-				const range = doc.createRange();
-				range.selectNodeContents(this);
-				sel.removeAllRanges();
-				sel.addRange(range);
+			const cs = win && typeof win.getComputedStyle === "function" ? win.getComputedStyle(this) : null;
+			if (cs && (cs.display === "none" || cs.visibility === "hidden" || cs.visibility === "collapse")) {
+				return "hidden";
 			}
-			if (typeof doc.execCommand === "function") {
-				doc.execCommand("delete", false);
+			if (cs && cs.pointerEvents === "none") {
+				return "pointer_events_none";
 			}
+			const rect = typeof this.getBoundingClientRect === "function" ? this.getBoundingClientRect() : null;
+			if (!rect || rect.width <= 0 || rect.height <= 0) {
+				return "zero_dimensions";
+			}
+			const px = rect.left + rect.width / 2;
+			const py = rect.top + rect.height / 2;
+			if (win && (px < 0 || py < 0 || px >= win.innerWidth || py >= win.innerHeight)) {
+				return "outside_viewport";
+			}
+			const isWithin = (container, node) => {
+				let cur = node;
+				while (cur) {
+					if (cur === container) return true;
+					if (cur.assignedSlot) {
+						cur = cur.assignedSlot;
+					} else if (cur.parentNode) {
+						cur = cur.parentNode;
+					} else if (cur.host) {
+						cur = cur.host;
+					} else {
+						break;
+					}
+				}
+				return false;
+			};
+			const topHit = typeof doc.elementFromPoint === "function" ? doc.elementFromPoint(px, py) : null;
+			if (!topHit) {
+				return "obscured";
+			}
+			if (!isWithin(this, topHit) && !isWithin(topHit, this)) {
+				return "obscured";
+			}
+			const root = typeof this.getRootNode === "function" ? this.getRootNode() : doc;
+			if (root && root !== doc && typeof root.elementFromPoint === "function") {
+				const shadowHit = root.elementFromPoint(px, py);
+				if (!shadowHit || !isWithin(this, shadowHit)) {
+					return "obscured";
+				}
+			}
+			return "ok";
+		}`
+		var out struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
 		}
-		cur = activeEl();
-		if (cur !== this && !this.contains(cur)) {
-			return "focus_lost";
+		if err := c.conn.Call(ctx, sessionID, "Runtime.callFunctionOn", map[string]any{
+			"objectId":            objID,
+			"functionDeclaration": checkFn,
+			"returnByValue":       true,
+		}, &out); err != nil {
+			return err
 		}
-		return "ok";
-	}`
-	if err := c.conn.Call(ctx, sessionID, "Runtime.callFunctionOn", map[string]any{
-		"objectId":            rn.Object.ObjectID,
-		"functionDeclaration": prepFn,
-		"returnByValue":       true,
-	}, &out); err != nil {
+		if err := interactabilityStatusErr(out.Result.Value); err != nil {
+			return err
+		}
+		return fn(objID, x, y)
+	})
+}
+
+func interactabilityStatusErr(status string) error {
+	switch status {
+	case "ok":
+		return nil
+	case "disabled":
+		return notInteractableErr("element is disabled")
+	case "aria_disabled":
+		return notInteractableErr("element is disabled via aria-disabled")
+	case "hidden":
+		return notInteractableErr("element is hidden by CSS display or visibility")
+	case "pointer_events_none":
+		return notInteractableErr("element has pointer-events: none")
+	case "zero_dimensions":
+		return notInteractableErr("element has zero visible dimensions")
+	case "outside_viewport":
+		return notInteractableErr("element is outside visible viewport")
+	case "obscured":
+		return notInteractableErr("element is obscured by another element at interaction point")
+	default:
+		return notInteractableErr("element is not interactable")
+	}
+}
+
+func (c *cdpClient) ClickNode(ctx context.Context, sessionID string, backendNodeID int64) error {
+	var clickX, clickY float64
+	if err := c.ensureInteractable(ctx, sessionID, backendNodeID, func(_ string, x, y float64) error {
+		clickX, clickY = x, y
+		return nil
+	}); err != nil {
 		return err
 	}
-	switch out.Result.Value {
-	case "ok":
-	case "not_focused", "focus_lost":
-		return notInteractableErr("focus did not remain on target element")
-	default:
-		return notInteractableErr("element is disabled, read-only, or not interactable")
+	for _, typ := range []string{"mouseMoved", "mousePressed", "mouseReleased"} {
+		params := map[string]any{"type": typ, "x": clickX, "y": clickY}
+		if typ != "mouseMoved" {
+			params["button"] = "left"
+			params["clickCount"] = 1
+		}
+		if err := c.conn.Call(ctx, sessionID, "Input.dispatchMouseEvent", params, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *cdpClient) InsertText(ctx context.Context, sessionID string, backendNodeID int64, text string) error {
+	if err := c.ensureInteractable(ctx, sessionID, backendNodeID, func(objID string, _, _ float64) error {
+		if err := c.conn.Call(ctx, sessionID, "DOM.focus", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
+			return notInteractableErr("element could not be focused")
+		}
+		var out struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		}
+		// Clear any existing value and verify focus remains on the target element
+		// before dispatching Input.insertText (without passing text into JS).
+		const prepFn = `function(){
+			if (this.disabled || this.readOnly) return "not_interactable";
+			const doc = this.ownerDocument || document;
+			const activeEl = () => {
+				const root = typeof this.getRootNode === "function" ? this.getRootNode() : doc;
+				return (root && root.activeElement) ? root.activeElement : doc.activeElement;
+			};
+			if (typeof this.focus === "function") { this.focus(); }
+			let cur = activeEl();
+			if (cur !== this && !this.contains(cur)) {
+				return "not_focused";
+			}
+			if ("value" in this) {
+				this.value = "";
+				this.dispatchEvent(new Event("input", {bubbles: true}));
+			} else if (this.isContentEditable) {
+				const win = doc.defaultView || window;
+				const sel = win.getSelection ? win.getSelection() : null;
+				if (sel) {
+					const range = doc.createRange();
+					range.selectNodeContents(this);
+					sel.removeAllRanges();
+					sel.addRange(range);
+				}
+				if (typeof doc.execCommand === "function") {
+					doc.execCommand("delete", false);
+				}
+			}
+			cur = activeEl();
+			if (cur !== this && !this.contains(cur)) {
+				return "focus_lost";
+			}
+			return "ok";
+		}`
+		if err := c.conn.Call(ctx, sessionID, "Runtime.callFunctionOn", map[string]any{
+			"objectId":            objID,
+			"functionDeclaration": prepFn,
+			"returnByValue":       true,
+		}, &out); err != nil {
+			return err
+		}
+		switch out.Result.Value {
+		case "ok":
+			return nil
+		case "not_focused", "focus_lost":
+			return notInteractableErr("focus did not remain on target element")
+		default:
+			return notInteractableErr("element is disabled, read-only, or not interactable")
+		}
+	}); err != nil {
+		return err
 	}
 	return c.conn.Call(ctx, sessionID, "Input.insertText", map[string]any{"text": text}, nil)
 }
 
 func (c *cdpClient) SelectOption(ctx context.Context, sessionID string, backendNodeID int64, option string) error {
-	var rn struct {
-		Object struct {
-			ObjectID string `json:"objectId"`
-		} `json:"object"`
-	}
-	if err := c.conn.Call(ctx, sessionID, "DOM.resolveNode", map[string]any{"backendNodeId": backendNodeID}, &rn); err != nil || rn.Object.ObjectID == "" {
-		return notInteractableErr("select element could not be resolved")
-	}
-	var out struct {
-		Result struct {
-			Value bool `json:"value"`
-		} `json:"result"`
-	}
-	const fn = `function(target){
-		if(this.disabled) return false;
-		const opts = Array.from(this.options || []);
-		const idx = opts.findIndex(o => o.value === target || o.text.trim() === target);
-		if(idx < 0 || opts[idx].disabled) return false;
-		this.selectedIndex = idx;
-		this.dispatchEvent(new Event('input', {bubbles:true}));
-		this.dispatchEvent(new Event('change', {bubbles:true}));
-		return true;
-	}`
-	if err := c.conn.Call(ctx, sessionID, "Runtime.callFunctionOn", map[string]any{
-		"objectId":            rn.Object.ObjectID,
-		"functionDeclaration": fn,
-		"arguments":           []map[string]any{{"value": option}},
-		"returnByValue":       true,
-	}, &out); err != nil {
-		return err
-	}
-	if !out.Result.Value {
-		return notInteractableErr("option not found or element disabled")
-	}
-	return nil
+	return c.ensureInteractable(ctx, sessionID, backendNodeID, func(objID string, _, _ float64) error {
+		var out struct {
+			Result struct {
+				Value bool `json:"value"`
+			} `json:"result"`
+		}
+		const fn = `function(target){
+			if(this.disabled) return false;
+			const opts = Array.from(this.options || []);
+			const idx = opts.findIndex(o => o.value === target || o.text.trim() === target);
+			if(idx < 0 || opts[idx].disabled) return false;
+			this.selectedIndex = idx;
+			this.dispatchEvent(new Event('input', {bubbles:true}));
+			this.dispatchEvent(new Event('change', {bubbles:true}));
+			return true;
+		}`
+		if err := c.conn.Call(ctx, sessionID, "Runtime.callFunctionOn", map[string]any{
+			"objectId":            objID,
+			"functionDeclaration": fn,
+			"arguments":           []map[string]any{{"value": option}},
+			"returnByValue":       true,
+		}, &out); err != nil {
+			return err
+		}
+		if !out.Result.Value {
+			return notInteractableErr("option not found or element disabled")
+		}
+		return nil
+	})
 }
 
 func (c *cdpClient) PressKey(ctx context.Context, sessionID string, backendNodeID int64, key string) error {
