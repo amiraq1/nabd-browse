@@ -61,9 +61,9 @@ type fakeSessionBackend struct {
 	url        string
 }
 
-func (f *fakeSessionBackend) ID() string              { return f.id }
-func (f *fakeSessionBackend) TargetID() string        { return f.tid }
-func (f *fakeSessionBackend) Mode() safety.Mode       { return f.mode }
+func (f *fakeSessionBackend) ID() string                { return f.id }
+func (f *fakeSessionBackend) TargetID() string          { return f.tid }
+func (f *fakeSessionBackend) Mode() safety.Mode         { return f.mode }
 func (f *fakeSessionBackend) Approver() safety.Approver { return f.store.Approver() }
 
 func (f *fakeSessionBackend) Generation() uint64 {
@@ -153,7 +153,7 @@ func (f *fakeSessionBackend) Click(_ context.Context, in agent.ActionInput) (*ag
 	if in.Ref == 3 {
 		name = "Pay now"
 	}
-	fp := agent.ComputeFingerprint("button", name, "main", "button", "", pageURL, "")
+	fp := agent.ComputeFingerprint("button", name, "main", "button", "", "", pageURL, "", false)
 	class, sErr := safety.Classify(safety.ActionInput{
 		Mode: f.mode, Action: safety.ActionClick, Role: "button", Name: name, PageURL: pageURL,
 	})

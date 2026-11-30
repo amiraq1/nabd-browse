@@ -49,7 +49,7 @@ func TestLoopbackBlockedInDefaultBuild(t *testing.T) {
 	if loopbackAllowedForTests {
 		t.Skip("built with nbrowse_testloopback")
 	}
-	for _, ip := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1"} {
+	for _, ip := range []string{"127.0.0.1", "::1", "::ffff:127.0.0.1", "::127.0.0.1"} {
 		if b, _ := Classify(netip.MustParseAddr(ip)); !b {
 			t.Errorf("%s must be blocked in a default build", ip)
 		}

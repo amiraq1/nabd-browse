@@ -6,9 +6,13 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"testing"
+	"time"
 )
 
 func TestParseNetnsArgsAndProxyAddr(t *testing.T) {
@@ -97,4 +101,36 @@ func TestForwardBridgeConnHalfClose(t *testing.T) {
 	if !strings.EqualFold(string(got), "RESP:hello-bridge") {
 		t.Fatalf("bridge response = %q, want RESP:hello-bridge", string(got))
 	}
+}
+
+func TestF09ForwardChildSignalsAfterStartRaceFree(t *testing.T) {
+	cmd := exec.Command("sleep", "5")
+	if err := cmd.Start(); err != nil {
+		t.Skipf("cannot spawn sleep: %v", err)
+	}
+	var exited atomic.Int32
+	done := make(chan struct{})
+	sigCh := make(chan os.Signal, 1)
+	forwardChildSignals(sigCh, cmd.Process, func(code int) {
+		exited.Store(int32(code))
+		close(done)
+	})
+
+	sigCh <- syscall.SIGTERM
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatal("timed out waiting for forwardChildSignals to handle SIGTERM")
+	}
+	_ = cmd.Wait()
+	if exited.Load() != 1 {
+		t.Fatalf("exitFn code = %d, want 1", exited.Load())
+	}
+
+	// Closing sigCh when no signal arrives stops the forwarding goroutine cleanly.
+	sigCh2 := make(chan os.Signal, 1)
+	forwardChildSignals(sigCh2, nil, nil)
+	close(sigCh2)
 }

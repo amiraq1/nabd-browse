@@ -30,8 +30,8 @@ type ipcRequest struct {
 }
 
 type ipcResponse struct {
-	OK    bool            `json:"ok"`
-	Data  json.RawMessage `json:"data,omitempty"`
+	OK    bool                `json:"ok"`
+	Data  json.RawMessage     `json:"data,omitempty"`
 	Error *safety.SafetyError `json:"error,omitempty"`
 }
 
@@ -172,6 +172,10 @@ func FormatApprovalPromptOneLine(action, origin, role, name, intent, approvalID,
 }
 
 func readSecretFromSource(useStdin bool, fdNum int, secretRef string, stdin io.Reader) (string, error) {
+	return readSecretFromSourceWithEnv(useStdin, fdNum, secretRef, stdin, nil)
+}
+
+func readSecretFromSourceWithEnv(useStdin bool, fdNum int, secretRef string, stdin io.Reader, lookupEnv func(string) string) (string, error) {
 	count := 0
 	if useStdin {
 		count++
@@ -207,22 +211,30 @@ func readSecretFromSource(useStdin bool, fdNum int, secretRef string, stdin io.R
 		}
 		return strings.TrimRight(string(b), "\r\n"), nil
 	}
-	return resolveSecretRefEnv(secretRef)
+	return resolveSecretRefWithEnv(secretRef, lookupEnv)
 }
 
 var validCLISecretName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
 func resolveSecretRefEnv(name string) (string, error) {
+	return resolveSecretRefWithEnv(name, nil)
+}
+
+func resolveSecretRefWithEnv(name string, lookupEnv func(string) string) (string, error) {
 	name = strings.TrimSpace(name)
 	if !validCLISecretName.MatchString(name) {
 		return "", safety.NewPolicyDenied("INVALID_SECRET_REF", "invalid --secret-ref name")
 	}
 	key := "NBROWSE_SECRET_" + strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
-	val, ok := os.LookupEnv(key)
-	if !ok {
-		return "", safety.NewPolicyDenied("SECRET_REF_NOT_FOUND", "referenced secret is not set in environment")
+	if lookupEnv != nil {
+		if val := lookupEnv(key); val != "" {
+			return val, nil
+		}
 	}
-	return val, nil
+	if val, ok := os.LookupEnv(key); ok {
+		return val, nil
+	}
+	return "", safety.NewPolicyDenied("SECRET_REF_NOT_FOUND", "referenced secret is not set in environment")
 }
 
 func parsePositiveRef(s string) (int, error) {

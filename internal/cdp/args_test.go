@@ -106,6 +106,12 @@ func TestArgsRejectOverridesCaseInsensitive(t *testing.T) {
 		"--NO-SANDBOX",
 		"--DISABLE-WEB-SECURITY",
 		"--Remote-Debugging-Port=9222",
+		"--host-rules=MAP * 127.0.0.1",
+		"--ignore-ssl-errors",
+		"--allow-insecure-localhost",
+		"--unsafely-treat-insecure-origin-as-secure=http://evil.example",
+		"--load-extension=/tmp/ext",
+		"--disable-extensions-except=/tmp/ext",
 	} {
 		_, err := Args(Options{ProxyAddr: "127.0.0.1:1", ExtraArgs: []string{bad}}, "/p")
 		if !errors.Is(err, ErrForbiddenFlag) {

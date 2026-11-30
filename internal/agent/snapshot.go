@@ -93,18 +93,29 @@ func nodePriority(role string) int {
 }
 
 type builtNode struct {
-	node          SnapshotNode
-	backendNodeID int64
-	domInfo       domNodeInfo
-	containerCtx  string
-	sensitive     bool
+	axID                string
+	node                SnapshotNode
+	backendNodeID       int64
+	domInfo             domNodeInfo
+	domInspectErr       bool
+	formActionOrigin    string
+	ownFormAction       bool
+	inheritedFormAction bool
+	formBackendNodeID   int64
+	containerCtx        string
+	sensitive           bool
+	listChildAXIDs      []string
+}
+
+func normalizedAutocomplete(attrs map[string]string) string {
+	return strings.Join(strings.Fields(strings.ToLower(attrs["autocomplete"])), " ")
 }
 
 type snapshotBuild struct {
-	snap              *Snapshot
-	rawJSON           []byte
-	refs              []RefEntry
-	pageHasSensitive  bool
+	snap             *Snapshot
+	rawJSON          []byte
+	refs             []RefEntry
+	pageHasSensitive bool
 }
 
 func buildSnapshot(
@@ -130,13 +141,18 @@ func buildSnapshot(
 	var built []builtNode
 	pageSensitive := false
 	nextRef := 0
+	visited := make(map[string]bool, len(rawNodes))
 
-	var walk func(id string, depth int, parentName string, ctxStack []string, formOrigin string)
-	walk = func(id string, depth int, parentName string, ctxStack []string, formOrigin string) {
+	var walk func(id string, depth int, parentName string, ctxStack []string, formOrigin string, formBackendID int64)
+	walk = func(id string, depth int, parentName string, ctxStack []string, formOrigin string, formBackendID int64) {
+		if visited[id] {
+			return
+		}
 		n := byID[id]
 		if n == nil {
 			return
 		}
+		visited[id] = true
 		role := ""
 		if n.Role != nil {
 			role = n.Role.asString()
@@ -152,6 +168,7 @@ func buildSnapshot(
 		}
 
 		curFormOrigin := formOrigin
+		curFormBackendID := formBackendID
 		curStack := ctxStack
 		if role == "form" || role == "region" || role == "navigation" || role == "main" || role == "table" || role == "list" || role == "dialog" {
 			label, _, _ := SanitizeText(name, 48)
@@ -160,9 +177,15 @@ func buildSnapshot(
 				tag = role + ":" + label
 			}
 			curStack = append(append([]string(nil), ctxStack...), tag)
-			if role == "form" && n.BackendDOMNodeID > 0 {
-				if info, err := describe(n.BackendDOMNodeID); err == nil && info.FormActionOrigin != "" {
-					curFormOrigin = info.FormActionOrigin
+			if role == "form" {
+				if n.BackendDOMNodeID > 0 {
+					if info, err := describe(n.BackendDOMNodeID); err == nil {
+						curFormOrigin = info.FormActionOrigin
+						curFormBackendID = n.BackendDOMNodeID
+					}
+				} else {
+					curFormOrigin = ""
+					curFormBackendID = 0
 				}
 			}
 		}
@@ -209,7 +232,7 @@ func buildSnapshot(
 			if n.Value != nil {
 				rawVal = n.Value.asString()
 			}
-			needDOM := valueBearingRoles[role] || rawVal != "" || axProtected || role == "button" || role == "link"
+			needDOM := valueBearingRoles[role] || rawVal != "" || axProtected || nodePriority(role) == 4
 
 			var domInfo domNodeInfo
 			domInspectErr := false
@@ -240,37 +263,48 @@ func buildSnapshot(
 				sn.Value = cleanVal
 			}
 
+			var listChildren []string
 			if role == "list" || role == "table" {
 				inc := len(n.ChildIDs)
 				known := false
 				sn.ItemsIncluded = &inc
 				sn.ItemsTotalKnown = &known
 				sn.ItemsTotal = nil
+				listChildren = append([]string(nil), n.ChildIDs...)
 			}
 
 			fOrigin := domInfo.FormActionOrigin
-			if fOrigin == "" {
+			ownFormAction := fOrigin != ""
+			inheritedFormAction := false
+			if !ownFormAction && curFormOrigin != "" {
 				fOrigin = curFormOrigin
+				inheritedFormAction = true
 			}
 			built = append(built, builtNode{
-				node:          sn,
-				backendNodeID: n.BackendDOMNodeID,
-				domInfo:       domInfo,
-				containerCtx:  strings.Join(curStack, ">"),
-				sensitive:     sensitive,
+				axID:                n.NodeID,
+				node:                sn,
+				backendNodeID:       n.BackendDOMNodeID,
+				domInfo:             domInfo,
+				domInspectErr:       domInspectErr,
+				formActionOrigin:    fOrigin,
+				ownFormAction:       ownFormAction,
+				inheritedFormAction: inheritedFormAction,
+				formBackendNodeID:   curFormBackendID,
+				containerCtx:        strings.Join(curStack, ">"),
+				sensitive:           sensitive,
+				listChildAXIDs:      listChildren,
 			})
-			_ = fOrigin
 			nextDepth, nextParent = depth+1, name
 		}
 
 		for _, cid := range n.ChildIDs {
-			walk(cid, nextDepth, nextParent, curStack, curFormOrigin)
+			walk(cid, nextDepth, nextParent, curStack, curFormOrigin, curFormBackendID)
 		}
 	}
 
 	for i := range rawNodes {
 		if rawNodes[i].ParentID == "" {
-			walk(rawNodes[i].NodeID, 0, "", nil, "")
+			walk(rawNodes[i].NodeID, 0, "", nil, "", 0)
 		}
 	}
 
@@ -298,40 +332,53 @@ func buildSnapshot(
 		return nil, err
 	}
 
+	if updateKeptItemsIncluded(snap, built, keptIdx, byID) {
+		rawJSON, err = json.Marshal(snap)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	refs := make([]RefEntry, 0, len(keptIdx))
 	for _, idx := range keptIdx {
 		bn := built[idx]
-		fOrigin := bn.domInfo.FormActionOrigin
+		fOrigin := bn.formActionOrigin
 		if fOrigin == "" {
 			fOrigin = originOfURL(cleanURL)
 		}
 		inputType := strings.ToLower(strings.TrimSpace(bn.domInfo.Attrs["type"]))
-		ac := strings.ToLower(strings.TrimSpace(bn.domInfo.Attrs["autocomplete"]))
+		ac := normalizedAutocomplete(bn.domInfo.Attrs)
+		domSens := !bn.domInspectErr && IsSensitiveDOM(bn.domInfo.Tag, bn.domInfo.Attrs)
 		fp := ComputeFingerprint(
 			bn.node.Role,
 			bn.node.Name,
 			bn.node.FrameID,
 			bn.domInfo.Tag,
 			inputType,
+			ac,
 			fOrigin,
 			bn.containerCtx,
+			domSens,
 		)
 		refs = append(refs, RefEntry{
-			SessionID:        sessionID,
-			TargetID:         targetID,
-			SnapshotID:       snapshotID,
-			Ref:              bn.node.Ref,
-			BackendNodeID:    bn.backendNodeID,
-			Fingerprint:      fp,
-			Role:             bn.node.Role,
-			Name:             bn.node.Name,
-			FrameID:          bn.node.FrameID,
-			DOMTag:           bn.domInfo.Tag,
-			InputType:        inputType,
-			Autocomplete:     ac,
-			FormActionOrigin: fOrigin,
-			ContainerContext: bn.containerCtx,
-			Sensitive:        bn.sensitive,
+			SessionID:           sessionID,
+			TargetID:            targetID,
+			SnapshotID:          snapshotID,
+			Ref:                 bn.node.Ref,
+			BackendNodeID:       bn.backendNodeID,
+			Fingerprint:         fp,
+			Role:                bn.node.Role,
+			Name:                bn.node.Name,
+			FrameID:             bn.node.FrameID,
+			DOMTag:              bn.domInfo.Tag,
+			InputType:           inputType,
+			Autocomplete:        ac,
+			FormActionOrigin:    fOrigin,
+			OwnFormAction:       bn.ownFormAction,
+			InheritedFormAction: bn.inheritedFormAction,
+			FormBackendNodeID:   bn.formBackendNodeID,
+			ContainerContext:    bn.containerCtx,
+			Sensitive:           bn.sensitive,
 		})
 	}
 
@@ -341,6 +388,60 @@ func buildSnapshot(
 		refs:             refs,
 		pageHasSensitive: pageSensitive,
 	}, nil
+}
+
+func updateKeptItemsIncluded(snap *Snapshot, built []builtNode, keptIdx []int, byID map[string]*rawAXNode) bool {
+	if len(keptIdx) == 0 {
+		return false
+	}
+	keptAX := make(map[string]bool, len(keptIdx))
+	hasContainers := false
+	for i, idx := range keptIdx {
+		keptAX[built[idx].axID] = true
+		if snap.Nodes[i].ItemsIncluded != nil {
+			hasContainers = true
+		}
+	}
+	if !hasContainers {
+		return false
+	}
+	subtreeHasKept := func(rootID string) bool {
+		seen := map[string]bool{}
+		stack := []string{rootID}
+		for len(stack) > 0 {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if seen[cur] {
+				continue
+			}
+			seen[cur] = true
+			if keptAX[cur] {
+				return true
+			}
+			if n := byID[cur]; n != nil {
+				stack = append(stack, n.ChildIDs...)
+			}
+		}
+		return false
+	}
+	changed := false
+	for i, idx := range keptIdx {
+		if snap.Nodes[i].ItemsIncluded == nil {
+			continue
+		}
+		cnt := 0
+		for _, cid := range built[idx].listChildAXIDs {
+			if subtreeHasKept(cid) {
+				cnt++
+			}
+		}
+		if *snap.Nodes[i].ItemsIncluded != cnt {
+			v := cnt
+			snap.Nodes[i].ItemsIncluded = &v
+			changed = true
+		}
+	}
+	return changed
 }
 
 func fitSnapshotToMaxBytes(snap *Snapshot, maxBytes int) ([]int, []byte, error) {

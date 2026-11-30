@@ -76,3 +76,34 @@ func TestSecondOpenIsLocked(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestF12SymlinkDirectoryKeyAndLogRejected(t *testing.T) {
+	base := t.TempDir()
+	realDir := filepath.Join(base, "real")
+	if err := os.MkdirAll(realDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	symDir := filepath.Join(base, "symdir")
+	if err := os.Symlink(realDir, symDir); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	keys, err := GenerateKeys()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(Config{Dir: symDir, CheckpointPath: filepath.Join(realDir, "cp.json"), Keys: keys}); err == nil {
+		t.Fatal("Open must reject symlink log directory")
+	}
+
+	realKey := filepath.Join(realDir, "real.keys")
+	if _, err := LoadOrCreateKeys(realKey); err != nil {
+		t.Fatal(err)
+	}
+	symKey := filepath.Join(realDir, "sym.keys")
+	if err := os.Symlink(realKey, symKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadKeys(symKey); !errors.Is(err, ErrKeyPermissions) {
+		t.Fatalf("LoadKeys on symlink err = %v, want ErrKeyPermissions", err)
+	}
+}

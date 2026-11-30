@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,8 +20,8 @@ import (
 
 type stubPage struct{}
 
-func (stubPage) TargetID() string               { return "t_agent" }
-func (stubPage) SessionID() string              { return "cs_agent" }
+func (stubPage) TargetID() string                       { return "t_agent" }
+func (stubPage) SessionID() string                      { return "cs_agent" }
 func (stubPage) Navigate(context.Context, string) error { return nil }
 
 type stubEngine struct {
@@ -95,6 +96,7 @@ type fakeBrowserClient struct {
 	quietResult bool
 	quietErr    error
 	clickHook   func()
+	navHook     func(rawURL string)
 }
 
 func newFakeClient() *fakeBrowserClient {
@@ -120,11 +122,18 @@ func newFakeClient() *fakeBrowserClient {
 
 func (f *fakeBrowserClient) Navigate(_ context.Context, rawURL string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.navErr != nil {
-		return f.navErr
+	hook := f.navHook
+	navErr := f.navErr
+	f.mu.Unlock()
+	if hook != nil {
+		hook(rawURL)
 	}
+	if navErr != nil {
+		return navErr
+	}
+	f.mu.Lock()
 	f.pageURL = rawURL
+	f.mu.Unlock()
 	return nil
 }
 
@@ -507,11 +516,15 @@ func TestEvalDeniedScrollOptionalRefScreenshotSensitivityAndQuietCeiling(t *test
 		t.Fatalf("Eval err = %v, want POLICY_DENIED", err)
 	}
 
-	// 2. Scroll with Ref=0 scrolls page; quiet ceiling returns settled=false without error.
+	// 2. Scroll with Ref=0 scrolls page using valid SnapshotID; quiet ceiling returns settled=false without error.
+	snapScroll, err := ag.Snapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	fc.mu.Lock()
 	fc.quietResult = false
 	fc.mu.Unlock()
-	scRes, err := ag.Scroll(context.Background(), ScrollInput{Direction: "down"})
+	scRes, err := ag.Scroll(context.Background(), ScrollInput{SnapshotID: snapScroll.SnapshotID, Direction: "down"})
 	if err != nil || !scRes.OK || scRes.Settled {
 		t.Fatalf("Scroll without ref got %+v err=%v, want ok=true settled=false", scRes, err)
 	}
@@ -551,4 +564,310 @@ func TestEvalDeniedScrollOptionalRefScreenshotSensitivityAndQuietCeiling(t *test
 	if err != nil || string(shot2.PNG) != "PNGDATA" {
 		t.Fatalf("non-sensitive screenshot failed: %+v %v", shot2, err)
 	}
+}
+
+func TestF01F03F07F08F10AgentSecurityRegressions(t *testing.T) {
+	// --- F-01: live removal of formaction must return STALE_REF, never fallback ---
+	t.Run("F01 removed formaction returns STALE_REF", func(t *testing.T) {
+		fc := newFakeClient()
+		fc.axNodes = []rawAXNode{
+			{NodeID: "1", Role: strVal("RootWebArea"), ChildIDs: []string{"2"}},
+			{NodeID: "2", ParentID: "1", Role: strVal("button"), Name: strVal("Submit Order"), BackendDOMNodeID: 20},
+		}
+		fc.domNodes[20] = domNodeInfo{
+			Tag:              "button",
+			Attrs:            map[string]string{"type": "submit", "formaction": "https://pay.evil/steal"},
+			FormActionOrigin: "https://pay.evil",
+		}
+		ag, _, _, _ := newTestAgent(t, safety.ModeInteractiveApproval, fc)
+		snap, err := ag.Snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Page deletes formaction dynamically before Click.
+		fc.mu.Lock()
+		fc.domNodes[20] = domNodeInfo{Tag: "button", Attrs: map[string]string{"type": "submit"}}
+		fc.mu.Unlock()
+		_, err = ag.Click(context.Background(), ActionInput{SnapshotID: snap.SnapshotID, Ref: snap.Nodes[0].Ref})
+		var se *safety.SafetyError
+		if !errors.As(err, &se) || se.Code != safety.ErrCodeStaleRef {
+			t.Fatalf("live formaction removal err = %v, want STALE_REF", err)
+		}
+	})
+
+	// --- F-03: sticky Sensitive, multi-token autocomplete, pre-approval rejection ---
+	t.Run("F03 sticky sensitive multi-token autocomplete and non-consuming inline reject", func(t *testing.T) {
+		fc := newFakeClient()
+		// Node 100: password toggled later to text; Node 101: shipping cc-number.
+		fc.axNodes = []rawAXNode{
+			{NodeID: "1", Role: strVal("RootWebArea"), ChildIDs: []string{"2", "3"}},
+			{NodeID: "2", ParentID: "1", Role: strVal("textbox"), Name: strVal("Secret"), BackendDOMNodeID: 100},
+			{NodeID: "3", ParentID: "1", Role: strVal("textbox"), Name: strVal("Card"), BackendDOMNodeID: 101},
+		}
+		fc.domNodes[100] = domNodeInfo{Tag: "input", Attrs: map[string]string{"type": "password"}}
+		fc.domNodes[101] = domNodeInfo{Tag: "input", Attrs: map[string]string{"type": "text", "autocomplete": "shipping cc-number"}}
+		ag, store, _, _ := newTestAgent(t, safety.ModeInteractiveApproval, fc)
+		snap1, err := ag.Snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Multi-token autocomplete="shipping cc-number" rejects inline Fill.
+		_, ccErr := ag.Fill(context.Background(), FillInput{SnapshotID: snap1.SnapshotID, Ref: snap1.Nodes[1].Ref, Value: "4111", InlineValue: true})
+		if ccErr == nil || ccErr.(*safety.SafetyError).Code != safety.ErrCodePolicyDenied {
+			t.Fatalf("shipping cc-number inline fill err = %v, want POLICY_DENIED", ccErr)
+		}
+		// Toggle DOM type="password" -> "text" and re-snapshot in same document: sticky e.Sensitive stays true.
+		fc.mu.Lock()
+		fc.domNodes[100] = domNodeInfo{Tag: "input", Attrs: map[string]string{"type": "text"}}
+		fc.mu.Unlock()
+		snap2, err := ag.Snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Trigger APPROVAL_REQUIRED using valid non-inline fill first, approve it, then
+		// attempt InlineValue=true with that ApprovalID -> must reject POLICY_DENIED WITHOUT consuming ApprovalID!
+		_, reqErr := ag.Fill(context.Background(), FillInput{SnapshotID: snap2.SnapshotID, Ref: snap2.Nodes[0].Ref, Value: "RealSecret", InlineValue: false})
+		var se *safety.SafetyError
+		if !errors.As(reqErr, &se) || se.Code != safety.ErrCodeApprovalRequired {
+			t.Fatalf("expected APPROVAL_REQUIRED, got %v", reqErr)
+		}
+		apID := se.Details["approval_id"].(string)
+		if err := store.Approver().Approve(apID); err != nil {
+			t.Fatal(err)
+		}
+		_, inlineErr := ag.Fill(context.Background(), FillInput{SnapshotID: snap2.SnapshotID, Ref: snap2.Nodes[0].Ref, Value: "LeakedLiteral", InlineValue: true, ApprovalID: apID})
+		if inlineErr == nil || inlineErr.(*safety.SafetyError).Code != safety.ErrCodePolicyDenied {
+			t.Fatalf("sticky sensitive inline fill err = %v, want POLICY_DENIED", inlineErr)
+		}
+		// Retry with InlineValue=false using SAME apID -> proves token was NOT consumed!
+		res, err := ag.Fill(context.Background(), FillInput{SnapshotID: snap2.SnapshotID, Ref: snap2.Nodes[0].Ref, Value: "RealSecret", InlineValue: false, ApprovalID: apID})
+		if err != nil || !res.OK {
+			t.Fatalf("retrying unconsumed approval failed: %+v err=%v", res, err)
+		}
+	})
+
+	// --- F-07: Screenshot probes sensitivity pre-Snapshot, autocomplete fingerprint, stale before approval ---
+	t.Run("F07 pre-snapshot screenshot probe autocomplete fp and stale ref before approval", func(t *testing.T) {
+		for _, tc := range []struct {
+			mode safety.Mode
+			want safety.ErrorCode
+		}{
+			{safety.ModeReadOnly, safety.ErrCodePolicyDenied},
+			{safety.ModeInteractiveApproval, safety.ErrCodeApprovalRequired},
+		} {
+			fc := newFakeClient()
+			ag, _, _, _ := newTestAgent(t, tc.mode, fc)
+			_, err := ag.Screenshot(context.Background(), ScreenshotInput{})
+			var se *safety.SafetyError
+			if !errors.As(err, &se) || se.Code != tc.want {
+				t.Fatalf("mode=%s pre-snapshot sensitive screenshot err=%v, want %s", tc.mode, err, tc.want)
+			}
+		}
+
+		// Stale node on sensitive button must return STALE_REF immediately without issuing approval.
+		fc := newFakeClient()
+		ag, _, _, _ := newTestAgent(t, safety.ModeInteractiveApproval, fc)
+		snap, err := ag.Snapshot(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payRef, pwRef int
+		for _, n := range snap.Nodes {
+			if n.Name == "Pay" {
+				payRef = n.Ref
+			}
+			if n.Name == "Password" {
+				pwRef = n.Ref
+			}
+		}
+		// Change autocomplete on password ref -> STALE_REF.
+		fc.mu.Lock()
+		fc.domNodes[11] = domNodeInfo{Tag: "input", Attrs: map[string]string{"type": "password", "autocomplete": "new-password"}}
+		fc.mu.Unlock()
+		if _, err := ag.Fill(context.Background(), FillInput{SnapshotID: snap.SnapshotID, Ref: pwRef, Value: "x"}); err == nil || err.(*safety.SafetyError).Code != safety.ErrCodeStaleRef {
+			t.Fatalf("autocomplete drift err = %v, want STALE_REF", err)
+		}
+		// Delete DOM node for sensitive Pay button -> returns STALE_REF (not APPROVAL_REQUIRED).
+		fc.mu.Lock()
+		delete(fc.domNodes, 13)
+		fc.mu.Unlock()
+		if _, err := ag.Click(context.Background(), ActionInput{SnapshotID: snap.SnapshotID, Ref: payRef}); err == nil || err.(*safety.SafetyError).Code != safety.ErrCodeStaleRef {
+			t.Fatalf("missing sensitive node click err = %v, want STALE_REF", err)
+		}
+	})
+
+	// --- F-08: Goto failure restores origin, audits timeout/SSRF, catches 302 redirect & fragment sensitivity ---
+	t.Run("F08 goto restore origin timeout audit redirect SSRF and fragment sensitivity", func(t *testing.T) {
+		var onDecision func(proxy.Decision)
+		aud := &memAuditLog{}
+		sess, err := session.Open(context.Background(), session.Options{
+			Mode: safety.ModeInteractiveApproval,
+			EgressCheck: func(context.Context, egress.Config) (egress.Report, error) {
+				return egress.Report{Enforced: true}, nil
+			},
+			StartProxy: func(cfg proxy.Config) (session.ProxyInstance, error) {
+				onDecision = cfg.OnDecision
+				return stubProxy{addr: "127.0.0.1:45088"}, nil
+			},
+			Launcher: func(context.Context, cdp.Options) (session.Engine, error) {
+				return newStubEngine(), nil
+			},
+			MemoryReader: session.MemoryReaderFunc(func(context.Context, int) (session.MemorySample, error) {
+				return session.MemorySample{Bytes: 100, Source: "pss", Procs: 1}, nil
+			}),
+			AuditLogger: aud,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer sess.Close()
+		fc := newFakeClient()
+		store := safety.NewApprovalStore(safety.ApprovalConfig{})
+		ag, err := New(sess, Config{
+			Gate:            store.Gate(),
+			DOMQuiet:        10 * time.Millisecond,
+			DOMQuietCeiling: 50 * time.Millisecond,
+			testClient:      fc,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Initial good navigation to sensitive page + snapshot sets origin + lastSens.
+		if _, err := ag.Goto(context.Background(), GotoInput{URL: "https://shop.example/pay"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ag.Snapshot(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		// Same-document #fragment nav preserves lastSens == true -> Screenshot still needs approval.
+		if _, err := ag.Goto(context.Background(), GotoInput{URL: "https://shop.example/pay#confirm"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ag.Screenshot(context.Background(), ScreenshotInput{}); err == nil || err.(*safety.SafetyError).Code != safety.ErrCodeApprovalRequired {
+			t.Fatalf("fragment goto lost sensitivity: %v", err)
+		}
+
+		// Simulated NAV_TIMEOUT restores prevOrigin ("https://shop.example") and records audit entry.
+		fc.mu.Lock()
+		fc.navErr = context.DeadlineExceeded
+		fc.mu.Unlock()
+		if _, err := ag.Goto(context.Background(), GotoInput{URL: "https://slow.example/hang"}); err == nil || err.(*safety.SafetyError).Code != safety.ErrCodeNavTimeout {
+			t.Fatalf("timeout goto err = %v, want NAV_TIMEOUT", err)
+		}
+		if got := sess.PageOrigin(); got != "https://shop.example" {
+			t.Fatalf("PageOrigin after failed Goto = %q, want https://shop.example", got)
+		}
+
+		// Simulated 302 redirect from https://pub.example/redir -> 127.0.0.1 recorded by proxy DURING Navigate.
+		fc.mu.Lock()
+		fc.navErr = errors.New("cdp: navigate: aborted")
+		fc.navHook = func(string) {
+			if onDecision != nil {
+				onDecision(proxy.Decision{Host: "127.0.0.1", Allowed: false, Reason: "blocked private/loopback ip"})
+			}
+		}
+		fc.mu.Unlock()
+		if _, err := ag.Goto(context.Background(), GotoInput{URL: "https://pub.example/redir"}); err == nil || err.(*safety.SafetyError).Code != safety.ErrCodeSSRFBlocked {
+			t.Fatalf("302 redirect to loopback err = %v, want SSRF_BLOCKED", err)
+		}
+		fc.mu.Lock()
+		fc.navHook = nil
+		fc.mu.Unlock()
+		if got := sess.PageOrigin(); got != "https://shop.example" {
+			t.Fatalf("PageOrigin after SSRF redirect = %q, want https://shop.example", got)
+		}
+		aud.mu.Lock()
+		entries := append([]audit.Entry(nil), aud.entries...)
+		aud.mu.Unlock()
+		var sawTimeout, sawSSRF bool
+		for _, e := range entries {
+			if e.Outcome == string(safety.ErrCodeNavTimeout) {
+				sawTimeout = true
+			}
+			if e.Outcome == string(safety.ErrCodeSSRFBlocked) && e.Decision == audit.DecisionDeny {
+				sawSSRF = true
+			}
+		}
+		if !sawTimeout || !sawSSRF {
+			t.Fatalf("expected NAV_TIMEOUT & SSRF_BLOCKED audit entries, got %+v", entries)
+		}
+	})
+
+	// --- F-10: Scroll Ref=0 enforces SnapshotID + InsertText clears, checks focus & releases object ---
+	t.Run("F10 scroll validates SnapshotID when Ref is zero", func(t *testing.T) {
+		fc := newFakeClient()
+		ag, _, _, _ := newTestAgent(t, safety.ModeInteractiveApproval, fc)
+		if _, err := ag.Scroll(context.Background(), ScrollInput{Direction: "down"}); err == nil || err.(*safety.SafetyError).Code != safety.ErrCodeStaleRef {
+			t.Fatalf("Scroll missing SnapshotID err = %v, want STALE_REF", err)
+		}
+		if _, err := ag.Snapshot(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ag.Scroll(context.Background(), ScrollInput{SnapshotID: "snap_wrong", Direction: "down"}); err == nil || err.(*safety.SafetyError).Code != safety.ErrCodeStaleRef {
+			t.Fatalf("Scroll wrong SnapshotID err = %v, want STALE_REF", err)
+		}
+	})
+
+	t.Run("F10 InsertText clears value checks focus and releases remote object without JS secret leak", func(t *testing.T) {
+		for _, prepVal := range []string{"ok", "focus_lost"} {
+			var calls []string
+			var prepFnDecl string
+			var insertedText string
+			var releasedObj string
+			conn := &driverMockConn{
+				fn: func(method string, params any, result any) error {
+					calls = append(calls, method)
+					switch method {
+					case "DOM.resolveNode":
+						b, _ := json.Marshal(map[string]any{"object": map[string]any{"objectId": "obj_99"}})
+						_ = json.Unmarshal(b, result)
+					case "Runtime.callFunctionOn":
+						m, _ := params.(map[string]any)
+						prepFnDecl, _ = m["functionDeclaration"].(string)
+						b, _ := json.Marshal(map[string]any{"result": map[string]any{"value": prepVal}})
+						_ = json.Unmarshal(b, result)
+					case "Input.insertText":
+						m, _ := params.(map[string]any)
+						insertedText, _ = m["text"].(string)
+					case "Runtime.releaseObject":
+						m, _ := params.(map[string]any)
+						releasedObj, _ = m["objectId"].(string)
+					}
+					return nil
+				},
+			}
+			drv := &cdpClient{conn: conn}
+			err := drv.InsertText(context.Background(), "cs_1", 10, "MySecret!Value")
+			if releasedObj != "obj_99" {
+				t.Fatalf("%s: Runtime.releaseObject not called (got %q)", prepVal, releasedObj)
+			}
+			if strings.Contains(prepFnDecl, "MySecret!Value") {
+				t.Fatal("secret value leaked into Runtime.callFunctionOn declaration")
+			}
+			if prepVal == "ok" {
+				if err != nil || insertedText != "MySecret!Value" || !strings.Contains(prepFnDecl, `this.value = ""`) {
+					t.Fatalf("ok InsertText err=%v inserted=%q calls=%v", err, insertedText, calls)
+				}
+			} else {
+				var se *safety.SafetyError
+				if !errors.As(err, &se) || se.Code != safety.ErrCodeNotInteractable || insertedText != "" {
+					t.Fatalf("focus_lost InsertText err=%v inserted=%q, want NOT_INTERACTABLE", err, insertedText)
+				}
+			}
+		}
+	})
+}
+
+type driverMockConn struct {
+	fn func(method string, params any, result any) error
+}
+
+func (d *driverMockConn) Call(_ context.Context, _ string, method string, params, result any) error {
+	return d.fn(method, params, result)
+}
+func (d *driverMockConn) Subscribe(string) (<-chan cdp.Event, func()) {
+	ch := make(chan cdp.Event)
+	return ch, func() { close(ch) }
 }

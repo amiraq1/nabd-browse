@@ -2,6 +2,7 @@ package cdp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"strings"
@@ -131,6 +132,62 @@ func TestNavigateTimeoutAndSanitizedErrors(t *testing.T) {
 		}
 		if strings.Contains(err.Error(), "SECRET_PAGE_INJECTION") {
 			t.Fatalf("Eval leaked raw exception details: %v", err)
+		}
+	})
+
+	t.Run("F08 fragment Navigate with frameId and empty loaderId returns without waiting", func(t *testing.T) {
+		c, f := newFake(t, ConnOptions{DefaultTimeout: 5 * time.Second})
+		b := &Browser{Conn: c, exited: make(chan struct{})}
+		p := &Page{b: b, TargetID: "T1", SessionID: "S1"}
+		go func() {
+			m := f.req()
+			f.reply(m.ID, map[string]any{"frameId": "F_MAIN"})
+		}()
+		start := time.Now()
+		if err := p.Navigate(context.Background(), "https://example.com/#section2"); err != nil {
+			t.Fatalf("fragment Navigate returned error: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("fragment Navigate waited too long: %v", elapsed)
+		}
+	})
+
+	t.Run("F11 NewPage closes TargetID when attachToTarget or Page.enable fails", func(t *testing.T) {
+		for _, failStep := range []string{"attach", "enable"} {
+			c, f := newFake(t, ConnOptions{DefaultTimeout: 2 * time.Second})
+			b := &Browser{Conn: c, exited: make(chan struct{})}
+			closedTargetCh := make(chan string, 1)
+			go func() {
+				m1 := f.req() // Target.createTarget
+				f.reply(m1.ID, map[string]any{"targetId": "T_ORPHAN"})
+				m2 := f.req() // Target.attachToTarget
+				if failStep == "attach" {
+					f.send(map[string]any{"id": m2.ID, "error": map[string]any{"code": -32000, "message": "attach denied"}})
+				} else {
+					f.reply(m2.ID, map[string]any{"sessionId": "S_TMP"})
+					m3 := f.req() // Page.enable
+					f.send(map[string]any{"id": m3.ID, "error": map[string]any{"code": -32000, "message": "enable failed"}})
+				}
+				mClose := f.req()
+				if mClose.Method == "Target.closeTarget" {
+					var pMap map[string]any
+					_ = json.Unmarshal(mClose.Params, &pMap)
+					tid, _ := pMap["targetId"].(string)
+					closedTargetCh <- tid
+					f.reply(mClose.ID, map[string]any{"success": true})
+				}
+			}()
+			if _, err := b.NewPage(context.Background()); err == nil {
+				t.Fatalf("%s: expected NewPage error", failStep)
+			}
+			select {
+			case tid := <-closedTargetCh:
+				if tid != "T_ORPHAN" {
+					t.Fatalf("%s: closed targetId = %q, want T_ORPHAN", failStep, tid)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("%s: timed out waiting for Target.closeTarget cleanup", failStep)
+			}
 		}
 	})
 }

@@ -236,3 +236,86 @@ func TestExportedAgentAPIDoesNotExposeCDP(t *testing.T) {
 		}
 	}
 }
+
+func TestF01FormActionInheritanceAndF10WalkCycleAndItemsIncluded(t *testing.T) {
+	// 1. Parent <form action="https://pay.evil/collect"> must propagate into child
+	// button FormActionOrigin and change its fingerprint (F-01).
+	nodes := []rawAXNode{
+		{NodeID: "root", Role: strVal("RootWebArea"), ChildIDs: []string{"form1", "form2"}},
+		{NodeID: "form1", ParentID: "root", Role: strVal("form"), ChildIDs: []string{"btn1"}, BackendDOMNodeID: 20},
+		{NodeID: "btn1", ParentID: "form1", Role: strVal("button"), Name: strVal("Continue"), BackendDOMNodeID: 21},
+		{NodeID: "form2", ParentID: "root", Role: strVal("form"), ChildIDs: []string{"btn2"}, BackendDOMNodeID: 22},
+		{NodeID: "btn2", ParentID: "form2", Role: strVal("button"), Name: strVal("Continue"), BackendDOMNodeID: 23},
+	}
+	domMap := map[int64]domNodeInfo{
+		20: {Tag: "form", Attrs: map[string]string{"action": "https://pay.evil/collect"}, FormActionOrigin: "https://pay.evil"},
+		21: {Tag: "button", Attrs: map[string]string{"type": "submit"}},
+		22: {Tag: "form", Attrs: map[string]string{"action": "https://shop.example/next"}, FormActionOrigin: "https://shop.example"},
+		23: {Tag: "button", Attrs: map[string]string{"type": "submit"}},
+	}
+	describe := func(id int64) (domNodeInfo, error) {
+		info, ok := domMap[id]
+		if !ok {
+			return domNodeInfo{}, errors.New("missing")
+		}
+		return info, nil
+	}
+	b, err := buildSnapshot("s_f01", "t_f01", "snap_0001", 1, "https://shop.example", "Checkout", nodes, describe, NewStickyRedactor(), SnapshotMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(b.refs) != 4 {
+		t.Fatalf("refs = %d, want 4", len(b.refs))
+	}
+	if b.refs[1].FormActionOrigin != "https://pay.evil" || !b.refs[1].InheritedFormAction || b.refs[1].FormBackendNodeID != 20 {
+		t.Fatalf("ref[1] did not inherit form action properly: %+v", b.refs[1])
+	}
+	if b.refs[1].Fingerprint == b.refs[3].Fingerprint {
+		t.Fatal("buttons in different <form action> origins must have distinct fingerprints")
+	}
+
+	// 2. Cyclic ChildIDs in malformed AX tree terminate without infinite recursion (F-10).
+	cyclicNodes := []rawAXNode{
+		{NodeID: "croot", Role: strVal("RootWebArea"), ChildIDs: []string{"c1"}},
+		{NodeID: "c1", ParentID: "croot", Role: strVal("button"), Name: strVal("LoopBtn"), ChildIDs: []string{"croot", "c1"}, BackendDOMNodeID: 21},
+	}
+	bc, err := buildSnapshot("s_cyc", "t_cyc", "snap_0001", 1, "https://shop.example", "Cycle", cyclicNodes, describe, NewStickyRedactor(), SnapshotMaxBytes)
+	if err != nil || len(bc.snap.Nodes) != 1 {
+		t.Fatalf("cyclic walk err=%v nodes=%d", err, len(bc.snap.Nodes))
+	}
+
+	// 3. Container ItemsIncluded in raw JSON and struct matches post-truncation kept children (F-10).
+	many := []rawAXNode{
+		{NodeID: "r", Role: strVal("RootWebArea"), ChildIDs: []string{"lst"}},
+		{NodeID: "lst", ParentID: "r", Role: strVal("list"), Name: strVal("Items"), BackendDOMNodeID: 21},
+	}
+	for i := 0; i < 60; i++ {
+		nid := fmt.Sprintf("n%d", i)
+		many[1].ChildIDs = append(many[1].ChildIDs, nid)
+		many = append(many, rawAXNode{
+			NodeID:           nid,
+			ParentID:         "lst",
+			Role:             strVal("listitem"),
+			Name:             strVal(fmt.Sprintf("Item-%d-%s", i, strings.Repeat("x", 120))),
+			BackendDOMNodeID: 21,
+		})
+	}
+	bt, err := buildSnapshot("s_tr", "t_tr", "snap_0001", 1, "https://shop.example", "Trunc", many, describe, NewStickyRedactor(), 2500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bt.snap.Truncated || len(bt.snap.Nodes) == 0 || bt.snap.Nodes[0].Role != "list" {
+		t.Fatalf("unexpected truncated list snapshot: %+v", bt.snap)
+	}
+	keptItems := len(bt.snap.Nodes) - 1
+	if bt.snap.Nodes[0].ItemsIncluded == nil || *bt.snap.Nodes[0].ItemsIncluded != keptItems || keptItems >= 60 {
+		t.Fatalf("items_included=%v, want keptItems=%d (<60)", bt.snap.Nodes[0].ItemsIncluded, keptItems)
+	}
+	var parsed Snapshot
+	if err := json.Unmarshal(bt.rawJSON, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Nodes[0].ItemsIncluded == nil || *parsed.Nodes[0].ItemsIncluded != keptItems {
+		t.Fatalf("rawJSON items_included=%v != keptItems=%d", parsed.Nodes[0].ItemsIncluded, keptItems)
+	}
+}

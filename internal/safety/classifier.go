@@ -33,6 +33,7 @@ type FieldSpec struct {
 	Name         string
 	AriaLabel    string
 	Value        string
+	Sensitive    bool
 }
 
 // ActionInput is the abstract action descriptor passed to Classify.
@@ -288,6 +289,9 @@ func hasFileInput(f FieldSpec) bool {
 }
 
 func isSensitiveField(f FieldSpec) (bool, string) {
+	if f.Sensitive {
+		return true, "sticky_sensitive_field"
+	}
 	if strings.EqualFold(strings.TrimSpace(f.InputType), "password") {
 		return true, "password_field"
 	}
@@ -428,35 +432,51 @@ func isASCIILetterOrDigit(b byte) bool {
 	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
 }
 
-// normalizeText strips Arabic diacritics/tatweel, normalizes alef/teh marbuta/alef maksura,
-// lowercases ASCII/Unicode letters, and collapses separators.
+// normalizeText strips Unicode format characters (unicode.Cf: ZWNJ, ZWJ, bidi
+// overrides, BOM, soft hyphen, etc.), combining nonspacing marks (unicode.Mn),
+// and Arabic diacritics/tatweel, expands Arabic Presentation Forms, normalizes
+// alef/teh marbuta/alef maksura (and Persian kaf/yeh), lowercases letters, and
+// collapses separators.
 func normalizeText(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	lastSpace := true
-	for _, r := range s {
+	writeNormRune := func(r rune) {
 		switch {
 		case r == '\u0640': // Tatweel
-			continue
-		case (r >= '\u064B' && r <= '\u065F') || r == '\u0670': // Arabic diacritics
-			continue
+			return
+		case unicode.Is(unicode.Cf, r): // Format characters (U+200B..U+200F, U+202A..U+202E, U+2066..U+2069, U+FEFF, U+061C, U+00AD, etc.)
+			return
+		case (r >= '\u064B' && r <= '\u065F') || r == '\u0670' || unicode.Is(unicode.Mn, r): // Arabic diacritics & combining marks
+			return
 		case r == 'أ' || r == 'إ' || r == 'آ' || r == 'ٱ':
 			r = 'ا'
 		case r == 'ة':
 			r = 'ه'
-		case r == 'ى':
+		case r == 'ى' || r == 'ی':
 			r = 'ي'
+		case r == 'ک':
+			r = 'ك'
 		case unicode.IsSpace(r) || r == '_' || r == '-' || r == '/' || r == '?' || r == '&' || r == '=':
 			if !lastSpace {
 				b.WriteByte(' ')
 				lastSpace = true
 			}
-			continue
+			return
 		default:
 			r = unicode.ToLower(r)
 		}
 		b.WriteRune(r)
 		lastSpace = false
+	}
+	for _, r := range s {
+		if expanded, ok := arabicPresentationForms[r]; ok {
+			for _, er := range expanded {
+				writeNormRune(er)
+			}
+			continue
+		}
+		writeNormRune(r)
 	}
 	return strings.TrimSpace(b.String())
 }

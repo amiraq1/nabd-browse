@@ -25,6 +25,10 @@ jobs:
             echo "release binary must not include nbrowse_testloopback tag"
             exit 1
           fi
+          if go version -m /tmp/nbrowse | grep -q "nbrowse_dev_bypass"; then
+            echo "release binary must not include nbrowse_dev_bypass tag"
+            exit 1
+          fi
 
       - name: Layer 4 & dependency boundary check (design §4.2)
         run: |

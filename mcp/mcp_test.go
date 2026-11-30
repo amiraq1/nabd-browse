@@ -5,15 +5,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/parser"
 	"go/token"
 	"io"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/amiraq1/nabd-browse/internal/agent"
+	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
 
@@ -27,12 +30,18 @@ type fakeMCPSession struct {
 	latestSnap string
 	url        string
 	gen        uint64
+	closed     bool
 }
 
 func (f *fakeMCPSession) ID() string       { return f.id }
 func (f *fakeMCPSession) TargetID() string { return f.tid }
 func (f *fakeMCPSession) Mode() string     { return string(f.mode) }
-func (f *fakeMCPSession) Close() error     { return nil }
+func (f *fakeMCPSession) Close() error {
+	f.mu.Lock()
+	f.closed = true
+	f.mu.Unlock()
+	return nil
+}
 
 func (f *fakeMCPSession) Goto(_ context.Context, in agent.GotoInput) (*agent.GotoResult, error) {
 	f.mu.Lock()
@@ -81,7 +90,7 @@ func (f *fakeMCPSession) Click(_ context.Context, in agent.ActionInput) (*agent.
 		return nil, safety.NewError(safety.ErrCodeStaleRef, "STALE_REF", "stale ref", "take snapshot", true, nil)
 	}
 	if in.Ref == 3 {
-		fp := agent.ComputeFingerprint("button", "Pay", "main", "button", "", pageURL, "")
+		fp := agent.ComputeFingerprint("button", "Pay", "main", "button", "", "", pageURL, "", false)
 		tuple := safety.Tuple{
 			SessionID: f.id, TargetID: f.tid, SnapshotID: in.SnapshotID, Action: safety.ActionClick,
 			Ref: in.Ref, Fingerprint: fp, URL: pageURL,
@@ -544,4 +553,165 @@ func parseToolErrorObject(t *testing.T, resp rpcResponse) map[string]any {
 func parseToolErrorCode(t *testing.T, resp rpcResponse) string {
 	t.Helper()
 	return parseToolErrorObject(t, resp)["code"].(string)
+}
+
+type closableFakeBackend struct {
+	*fakeMCPBackend
+	closed bool
+}
+
+func (c *closableFakeBackend) Close() error {
+	c.closed = true
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, s := range c.sessions {
+		_ = s.Close()
+	}
+	return nil
+}
+
+func TestF03AndF04MCPSecretValidationAuditCloseAndSanitizedErrors(t *testing.T) {
+	// 1. Secret validation (F-03): reject both value & secret_ref, empty secret_ref,
+	// missing both, or ref < 1 in browser_fill and browser_fill_form.
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	var errBuf bytes.Buffer
+	baseBackend := &fakeMCPBackend{
+		sessions: map[string]*fakeMCPSession{},
+		store:    safety.NewApprovalStore(safety.ApprovalConfig{}),
+	}
+	cb := &closableFakeBackend{fakeMCPBackend: baseBackend}
+	srv, err := NewServer(Config{
+		Backend: cb,
+		SecretResolver: func(name string) (string, error) {
+			if name == "otp" {
+				return "991122", nil
+			}
+			return "", errors.New("missing")
+		},
+		Stderr: &errBuf,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		defer outW.Close()
+		done <- srv.Serve(ctx, inR, outW)
+	}()
+
+	dec := bufio.NewReader(outR)
+	send := func(msg any) rpcResponse {
+		b, _ := json.Marshal(msg)
+		_, _ = inW.Write(append(b, '\n'))
+		line, err := dec.ReadBytes('\n')
+		if err != nil {
+			t.Fatalf("read rpc response: %v", err)
+		}
+		var resp rpcResponse
+		if err := json.Unmarshal(line, &resp); err != nil {
+			t.Fatalf("bad json %q: %v", line, err)
+		}
+		return resp
+	}
+
+	_ = send(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": map[string]any{"protocolVersion": DefaultProtocolVersion}})
+	startResp := send(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "browser_start", "arguments": map[string]any{}}})
+	sid := parseToolTextJSON(t, startResp)["session_id"].(string)
+	snapResp := send(map[string]any{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": map[string]any{"name": "browser_snapshot", "arguments": map[string]any{"session_id": sid}}})
+	snapID := parseToolTextJSON(t, snapResp)["snapshot_id"].(string)
+
+	for i, badArgs := range []map[string]any{
+		{"session_id": sid, "snapshot_id": snapID, "ref": 2, "value": "x", "secret_ref": "otp"},
+		{"session_id": sid, "snapshot_id": snapID, "ref": 2, "secret_ref": "  "},
+		{"session_id": sid, "snapshot_id": snapID, "ref": 2},
+		{"session_id": sid, "snapshot_id": snapID, "ref": 0, "value": "x"},
+	} {
+		resp := send(map[string]any{
+			"jsonrpc": "2.0", "id": 10 + i, "method": "tools/call",
+			"params": map[string]any{"name": "browser_fill", "arguments": badArgs},
+		})
+		if resp.Error == nil || resp.Error.Code != -32602 {
+			t.Fatalf("browser_fill invalid case %d got %+v, want -32602", i, resp)
+		}
+	}
+	for i, badForm := range []map[string]any{
+		{"session_id": sid, "snapshot_id": snapID, "fields": []map[string]any{{"ref": 0, "value": "x"}}},
+		{"session_id": sid, "snapshot_id": snapID, "fields": []map[string]any{{"ref": 1, "value": "x", "secret_ref": "otp"}}},
+		{"session_id": sid, "snapshot_id": snapID, "fields": []map[string]any{{"ref": 1, "secret_ref": ""}}},
+	} {
+		resp := send(map[string]any{
+			"jsonrpc": "2.0", "id": 20 + i, "method": "tools/call",
+			"params": map[string]any{"name": "browser_fill_form", "arguments": badForm},
+		})
+		if resp.Error == nil || resp.Error.Code != -32602 {
+			t.Fatalf("browser_fill_form invalid case %d got %+v, want -32602", i, resp)
+		}
+	}
+
+	// Non-SafetyError message must be sanitized (single-line, no raw filesystem path) in toolErrorResult (F-04).
+	rawErrRes := toolErrorResult(errors.New("open /home/alice/.secret/token:\npermission denied"))
+	txt := rawErrRes["content"].([]map[string]any)[0]["text"].(string)
+	if strings.Contains(txt, "/home/alice") || strings.Contains(txt, "\n") {
+		t.Fatalf("toolErrorResult leaked raw path/newline: %q", txt)
+	}
+
+	// 2. Canceling ctx closes Server.Serve AND closes backend sessions cleanly (F-04).
+	cancel()
+	_ = inW.Close()
+	if err := <-done; !errors.Is(err, context.Canceled) && err != nil {
+		t.Fatalf("Serve error = %v", err)
+	}
+	if !cb.closed {
+		t.Fatal("Server.Serve did not close backend on exit")
+	}
+	baseBackend.sessions[sid].mu.Lock()
+	sessClosed := baseBackend.sessions[sid].closed
+	baseBackend.sessions[sid].mu.Unlock()
+	if !sessClosed {
+		t.Fatal("Server.Serve did not close open sessions on exit")
+	}
+
+	// 3. ManagedBackendWithConfig auto-opens 0700 AuditLogger, tracks HostApprover, and closes cleanly (F-04).
+	auditDir := filepath.Join(t.TempDir(), "mcp-audit")
+	mbStandalone, err := NewManagedBackendWithConfig(ManagedBackendConfig{AuditDir: auditDir})
+	if err != nil {
+		t.Fatalf("NewManagedBackendWithConfig: %v", err)
+	}
+	if mbStandalone.HasHostApprover() {
+		t.Fatal("standalone ManagedBackend must report HasHostApprover() == false")
+	}
+	if mbStandalone.audit == nil {
+		t.Fatal("ManagedBackendWithConfig did not initialize audit logger")
+	}
+	if _, err := mbStandalone.audit.Append(audit.Entry{
+		SessionID: "s_mcp_audit",
+		Action:    "mcp_init",
+		Decision:  audit.DecisionAllow,
+		Outcome:   audit.OutcomeConfirmed,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mbStandalone.Close(); err != nil {
+		t.Fatalf("ManagedBackend.Close: %v", err)
+	}
+	keys, err := audit.LoadKeys(filepath.Join(auditDir, "keys.json"))
+	if err != nil {
+		t.Fatalf("audit.LoadKeys: %v", err)
+	}
+	if _, err := audit.Verify(filepath.Join(auditDir, "logs"), filepath.Join(auditDir, "checkpoint.json"), keys); err != nil {
+		t.Fatalf("audit.Verify failed: %v", err)
+	}
+	mbHosted, err := NewManagedBackendWithConfig(ManagedBackendConfig{
+		AuditDir:      filepath.Join(t.TempDir(), "mcp-audit-host"),
+		OnSessionOpen: func(string, safety.Approver, func(agent.UnknownResolution) error) {},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mbHosted.Close()
+	if !mbHosted.HasHostApprover() {
+		t.Fatal("hosted ManagedBackend must report HasHostApprover() == true")
+	}
 }

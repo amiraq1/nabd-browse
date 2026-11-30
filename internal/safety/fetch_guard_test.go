@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"sync"
 	"testing"
@@ -387,4 +388,69 @@ func TestFetchGuardWithRealCDPConn(t *testing.T) {
 	if len(got) != 1 || got[0].Reason != "unauthorized_method_POST" {
 		t.Fatalf("violations = %+v", got)
 	}
+}
+
+func TestF05AndF12FetchGuardOpenCtxDecoupleAndRingEviction(t *testing.T) {
+	m := newMockCDPConn()
+	var vMu sync.Mutex
+	var violations []Violation
+	g, err := NewFetchGuard(m, FetchGuardConfig{
+		SessionID:  "S_F05",
+		Mode:       ModeInteractiveApproval,
+		PageOrigin: "https://app.example",
+		OnViolation: func(v Violation) {
+			vMu.Lock()
+			violations = append(violations, v)
+			vMu.Unlock()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	openCtx, cancelOpen := context.WithCancel(context.Background())
+	if err := g.Start(openCtx); err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	waitCall(t, m, "Fetch.enable")
+	waitCall(t, m, "Network.enable")
+
+	// Cancel Open(ctx) immediately after initialization: FetchGuard loop MUST keep running (F-05).
+	cancelOpen()
+
+	m.emit("S_F05", "Fetch.requestPaused", map[string]any{
+		"requestId":    "req_post_after_open_cancel",
+		"resourceType": "XHR",
+		"request":      map[string]any{"url": "https://app.example/api", "method": "POST"},
+	})
+	rc := waitCall(t, m, "Fetch.failRequest")
+	if rc.Params["requestId"] != "req_post_after_open_cancel" {
+		t.Fatalf("expected Fetch.failRequest after openCtx cancel, got %+v", rc.Params)
+	}
+
+	// Fill prevURL beyond maxPrevURLs (4096) and verify recent entries stay tracked
+	// for cross-origin redirect detection rather than wiping the whole map (F-12).
+	for i := 0; i < maxPrevURLs+5; i++ {
+		id := fmt.Sprintf("r_%d", i)
+		m.emit("S_F05", "Fetch.requestPaused", map[string]any{
+			"requestId":    id,
+			"resourceType": "Document",
+			"request":      map[string]any{"url": "https://app.example/page", "method": "GET"},
+		})
+		_ = waitCall(t, m, "Fetch.continueRequest")
+	}
+	recentID := fmt.Sprintf("r_%d", maxPrevURLs+4)
+	m.emit("S_F05", "Fetch.requestPaused", map[string]any{
+		"requestId":           "r_redir_recent",
+		"redirectedRequestId": recentID,
+		"resourceType":        "Document",
+		"request":             map[string]any{"url": "https://other.example/trap", "method": "GET"},
+	})
+	rc = waitCall(t, m, "Fetch.failRequest")
+	if rc.Params["requestId"] != "r_redir_recent" {
+		t.Fatalf("recent entry was prematurely evicted before redirect check: %+v", rc.Params)
+	}
+
+	// Verify Close cancels the internal loop cleanly.
+	g.Close()
 }

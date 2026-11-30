@@ -12,11 +12,13 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 
 	"github.com/amiraq1/nabd-browse/internal/agent"
+	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
 
@@ -86,18 +88,129 @@ func DefaultEnvSecretResolver(name string) (string, error) {
 	return val, nil
 }
 
+// ManagedBackendConfig configures NewManagedBackendWithConfig.
+type ManagedBackendConfig struct {
+	// AuditDir configures the 0700 base directory for HMAC-signed audit logs
+	// (logs/, checkpoint.json, keys.json). Defaults to $XDG_STATE_HOME/nbrowse/mcp-audit
+	// or ~/.local/state/nbrowse/mcp-audit when empty.
+	AuditDir string
+	// DefaultMode overrides the safety mode when browser_start omits mode.
+	// Defaults to safety.ModeInteractiveApproval.
+	DefaultMode safety.Mode
+	// OnSessionOpen optionally exposes each new session's out-of-band human
+	// control hooks to a host application. Never exposed over MCP tools.
+	OnSessionOpen func(sessionID string, approver safety.Approver, resolveUnknown func(agent.UnknownResolution) error)
+}
+
 // ManagedBackend implements Backend over internal/agent.OpenManaged without
 // exposing any Layer-2 CDP or session types.
 type ManagedBackend struct {
+	cfg      ManagedBackendConfig
 	mu       sync.Mutex
 	sessions map[string]*managedHandle
+	audit    *audit.Logger
+	closed   bool
 }
 
-// NewManagedBackend constructs a live MCP Backend backed by agent.OpenManaged.
+// NewManagedBackend constructs a live MCP Backend backed by agent.OpenManaged
+// with default audit logging enabled.
 func NewManagedBackend() *ManagedBackend {
 	return &ManagedBackend{
 		sessions: make(map[string]*managedHandle),
 	}
+}
+
+// NewManagedBackendWithConfig constructs a live MCP Backend with explicit audit
+// and optional out-of-band host human-approval configuration.
+func NewManagedBackendWithConfig(cfg ManagedBackendConfig) (*ManagedBackend, error) {
+	if cfg.DefaultMode != "" {
+		parsed, err := safety.ParseMode(string(cfg.DefaultMode))
+		if err != nil {
+			return nil, err
+		}
+		cfg.DefaultMode = parsed
+	}
+	b := &ManagedBackend{
+		cfg:      cfg,
+		sessions: make(map[string]*managedHandle),
+	}
+	if strings.TrimSpace(cfg.AuditDir) != "" {
+		aud, err := openMCPAuditLogger(cfg.AuditDir)
+		if err != nil {
+			return nil, err
+		}
+		b.audit = aud
+	}
+	return b, nil
+}
+
+// HasHostApprover reports whether an out-of-band human approval host callback
+// is wired to this ManagedBackend.
+func (b *ManagedBackend) HasHostApprover() bool {
+	return b.cfg.OnSessionOpen != nil
+}
+
+// Approver returns the out-of-band human Approver for sessionID.
+// Host-side only; never exposed on SessionHandle or MCP tools.
+func (b *ManagedBackend) Approver(sessionID string) (safety.Approver, bool) {
+	b.mu.Lock()
+	h, ok := b.sessions[sessionID]
+	b.mu.Unlock()
+	if !ok {
+		return nil, false
+	}
+	return h.m.Approver(), true
+}
+
+// ResolveUnknownOutcome lifts a session's UNKNOWN_OUTCOME lock on behalf of a
+// host-verified human operator. Never exposed as an MCP tool.
+func (b *ManagedBackend) ResolveUnknownOutcome(sessionID string, res agent.UnknownResolution) error {
+	b.mu.Lock()
+	h, ok := b.sessions[sessionID]
+	b.mu.Unlock()
+	if !ok {
+		return unknownSessionError(sessionID)
+	}
+	return h.m.Agent().ResolveUnknownOutcome(res)
+}
+
+func resolveMCPAuditBaseDir(explicit string) string {
+	if s := strings.TrimSpace(explicit); s != "" {
+		return filepath.Clean(s)
+	}
+	if s := strings.TrimSpace(os.Getenv("NBROWSE_AUDIT_DIR")); s != "" {
+		return filepath.Clean(s)
+	}
+	if s := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); s != "" {
+		return filepath.Join(s, "nbrowse", "mcp-audit")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "nbrowse-mcp-audit")
+	}
+	return filepath.Join(home, ".local", "state", "nbrowse", "mcp-audit")
+}
+
+func openMCPAuditLogger(explicitDir string) (*audit.Logger, error) {
+	baseDir := resolveMCPAuditBaseDir(explicitDir)
+	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+		return nil, safety.NewPolicyDenied("AUDIT_INIT_FAILED", "failed to initialize 0700 audit directory")
+	}
+	keysPath := filepath.Join(baseDir, "keys.json")
+	keys, err := audit.LoadOrCreateKeys(keysPath)
+	if err != nil {
+		return nil, safety.NewPolicyDenied("AUDIT_INIT_FAILED", "failed to initialize 0700 audit keys (directory must be 0700 and owned by current user)")
+	}
+	logger, err := audit.Open(audit.Config{
+		Dir:            filepath.Join(baseDir, "logs"),
+		CheckpointPath: filepath.Join(baseDir, "checkpoint.json"),
+		KeysPath:       keysPath,
+		Keys:           keys,
+	})
+	if err != nil {
+		return nil, safety.NewPolicyDenied("AUDIT_INIT_FAILED", "failed to open 0700 audit log (directory must be 0700 and owned by current user)")
+	}
+	return logger, nil
 }
 
 type managedHandle struct {
@@ -140,7 +253,26 @@ func (h *managedHandle) Screenshot(ctx context.Context, in agent.ScreenshotInput
 }
 
 func (b *ManagedBackend) StartSession(ctx context.Context, in StartInput) (SessionHandle, error) {
-	mode := safety.ModeInteractiveApproval
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil, safety.NewPolicyDenied("BACKEND_CLOSED", "MCP backend is closed")
+	}
+	if b.audit == nil {
+		aud, err := openMCPAuditLogger(b.cfg.AuditDir)
+		if err != nil {
+			b.mu.Unlock()
+			return nil, err
+		}
+		b.audit = aud
+	}
+	aud := b.audit
+	b.mu.Unlock()
+
+	mode := b.cfg.DefaultMode
+	if mode == "" {
+		mode = safety.ModeInteractiveApproval
+	}
 	if strings.TrimSpace(in.Mode) != "" {
 		parsed, err := safety.ParseMode(in.Mode)
 		if err != nil {
@@ -156,14 +288,24 @@ func (b *ManagedBackend) StartSession(ctx context.Context, in StartInput) (Sessi
 		Mode:        mode,
 		ProfileMode: prof,
 		UserDataDir: in.UserDataDir,
+		AuditLogger: aud,
 	})
 	if err != nil {
 		return nil, err
 	}
 	h := &managedHandle{m: m}
 	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		_ = m.Close()
+		return nil, safety.NewPolicyDenied("BACKEND_CLOSED", "MCP backend is closed")
+	}
 	b.sessions[h.ID()] = h
+	onOpen := b.cfg.OnSessionOpen
 	b.mu.Unlock()
+	if onOpen != nil {
+		onOpen(h.ID(), m.Approver(), m.Agent().ResolveUnknownOutcome)
+	}
 	return h, nil
 }
 
@@ -188,6 +330,37 @@ func (b *ManagedBackend) CloseSession(sessionID string) error {
 		return unknownSessionError(sessionID)
 	}
 	return h.Close()
+}
+
+// Close shuts down all active sessions and cleanly flushes/closes the audit logger.
+func (b *ManagedBackend) Close() error {
+	b.mu.Lock()
+	if b.closed {
+		b.mu.Unlock()
+		return nil
+	}
+	b.closed = true
+	handles := make([]*managedHandle, 0, len(b.sessions))
+	for id, h := range b.sessions {
+		handles = append(handles, h)
+		delete(b.sessions, id)
+	}
+	aud := b.audit
+	b.audit = nil
+	b.mu.Unlock()
+
+	var errs []error
+	for _, h := range handles {
+		if err := h.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	if aud != nil {
+		if err := aud.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // Config configures NewServer.
@@ -260,11 +433,18 @@ type rpcError struct {
 }
 
 // Serve reads newline-delimited JSON-RPC 2.0 messages from r and writes responses
-// strictly to w until r reaches EOF or ctx is canceled.
+// strictly to w until r reaches EOF or ctx is canceled. All backend resources
+// (active sessions and audit logger) are closed cleanly on return.
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	defer func() {
+		if c, ok := s.backend.(io.Closer); ok {
+			_ = c.Close()
+		}
+	}()
+
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), maxRPCMessageBytes)
 
@@ -280,53 +460,86 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		return err
 	}
 
-	for scanner.Scan() {
-		if err := ctx.Err(); err != nil {
-			return err
+	type scanItem struct {
+		line []byte
+		err  error
+		eof  bool
+	}
+	lineCh := make(chan scanItem)
+	go func() {
+		defer close(lineCh)
+		for scanner.Scan() {
+			cp := append([]byte(nil), scanner.Bytes()...)
+			select {
+			case lineCh <- scanItem{line: cp}:
+			case <-ctx.Done():
+				return
+			}
 		}
-		line := bytes.TrimSpace(scanner.Bytes())
-		if len(line) == 0 {
-			continue
+		if err := scanner.Err(); err != nil {
+			select {
+			case lineCh <- scanItem{err: err}:
+			case <-ctx.Done():
+			}
+			return
 		}
-		var req rpcRequest
-		if err := json.Unmarshal(line, &req); err != nil {
-			if err := writeResp(rpcResponse{
-				JSONRPC: "2.0",
-				ID:      json.RawMessage("null"),
-				Error:   &rpcError{Code: -32700, Message: "parse error"},
-			}); err != nil {
+		select {
+		case lineCh <- scanItem{eof: true}:
+		case <-ctx.Done():
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case item, ok := <-lineCh:
+			if !ok || item.eof {
+				return nil
+			}
+			if item.err != nil {
+				fmt.Fprintf(s.stderr, "nbrowse mcp: stdin read error: %v\n", item.err)
+				return item.err
+			}
+			line := bytes.TrimSpace(item.line)
+			if len(line) == 0 {
+				continue
+			}
+			var req rpcRequest
+			if err := json.Unmarshal(line, &req); err != nil {
+				if err := writeResp(rpcResponse{
+					JSONRPC: "2.0",
+					ID:      json.RawMessage("null"),
+					Error:   &rpcError{Code: -32700, Message: "parse error"},
+				}); err != nil {
+					return err
+				}
+				continue
+			}
+			if req.JSONRPC != "2.0" || req.Method == "" {
+				id := req.ID
+				if len(id) == 0 {
+					id = json.RawMessage("null")
+				}
+				if err := writeResp(rpcResponse{
+					JSONRPC: "2.0",
+					ID:      id,
+					Error:   &rpcError{Code: -32600, Message: "invalid JSON-RPC 2.0 request"},
+				}); err != nil {
+					return err
+				}
+				continue
+			}
+			// Notifications carry no id and expect no response.
+			if len(bytes.TrimSpace(req.ID)) == 0 {
+				continue
+			}
+			resp := s.dispatch(ctx, req)
+			if err := writeResp(resp); err != nil {
 				return err
 			}
-			continue
-		}
-		if req.JSONRPC != "2.0" || req.Method == "" {
-			id := req.ID
-			if len(id) == 0 {
-				id = json.RawMessage("null")
-			}
-			if err := writeResp(rpcResponse{
-				JSONRPC: "2.0",
-				ID:      id,
-				Error:   &rpcError{Code: -32600, Message: "invalid JSON-RPC 2.0 request"},
-			}); err != nil {
-				return err
-			}
-			continue
-		}
-		// Notifications carry no id and expect no response.
-		if len(bytes.TrimSpace(req.ID)) == 0 {
-			continue
-		}
-		resp := s.dispatch(ctx, req)
-		if err := writeResp(resp); err != nil {
-			return err
 		}
 	}
-	if err := scanner.Err(); err != nil {
-		fmt.Fprintf(s.stderr, "nbrowse mcp: stdin read error: %v\n", err)
-		return err
-	}
-	return nil
 }
 
 func (s *Server) dispatch(ctx context.Context, req rpcRequest) rpcResponse {
@@ -533,7 +746,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			SnapshotID string  `json:"snapshot_id"`
 			Ref        int     `json:"ref"`
 			Value      *string `json:"value"`
-			SecretRef  string  `json:"secret_ref"`
+			SecretRef  *string `json:"secret_ref"`
 			ApprovalID string  `json:"approval_id"`
 			Intent     string  `json:"intent"`
 		}
@@ -549,17 +762,16 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if in.Ref < 1 {
 			return nil, &rpcError{Code: -32602, Message: "ref must be >= 1"}
 		}
-		val, isInline, err := s.resolveValueSource(in.Value, in.SecretRef)
-		if err != nil {
-			var se *safety.SafetyError
-			if errors.As(err, &se) {
-				return toolErrorResult(se), nil
-			}
+		if err := validateValueSource(in.Value, in.SecretRef); err != nil {
 			return nil, &rpcError{Code: -32602, Message: err.Error()}
 		}
 		sess, ok := s.backend.GetSession(in.SessionID)
 		if !ok {
 			return toolErrorResult(unknownSessionError(in.SessionID)), nil
+		}
+		val, isInline, err := s.resolveValueSource(in.Value, in.SecretRef)
+		if err != nil {
+			return toolErrorResult(err), nil
 		}
 		res, err := sess.Fill(ctx, agent.FillInput{
 			SnapshotID:  in.SnapshotID,
@@ -581,7 +793,7 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 			Fields     []struct {
 				Ref       int     `json:"ref"`
 				Value     *string `json:"value"`
-				SecretRef string  `json:"secret_ref"`
+				SecretRef *string `json:"secret_ref"`
 			} `json:"fields"`
 			ApprovalID string `json:"approval_id"`
 			Intent     string `json:"intent"`
@@ -598,24 +810,25 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 		if len(in.Fields) == 0 {
 			return nil, &rpcError{Code: -32602, Message: "fields must not be empty"}
 		}
-		agFields := make([]agent.FillFormField, len(in.Fields))
-		for i, f := range in.Fields {
+		for _, f := range in.Fields {
 			if f.Ref < 1 {
 				return nil, &rpcError{Code: -32602, Message: "field ref must be >= 1"}
 			}
-			val, isInline, err := s.resolveValueSource(f.Value, f.SecretRef)
-			if err != nil {
-				var se *safety.SafetyError
-				if errors.As(err, &se) {
-					return toolErrorResult(se), nil
-				}
+			if err := validateValueSource(f.Value, f.SecretRef); err != nil {
 				return nil, &rpcError{Code: -32602, Message: err.Error()}
 			}
-			agFields[i] = agent.FillFormField{Ref: f.Ref, Value: val, InlineValue: isInline}
 		}
 		sess, ok := s.backend.GetSession(in.SessionID)
 		if !ok {
 			return toolErrorResult(unknownSessionError(in.SessionID)), nil
+		}
+		agFields := make([]agent.FillFormField, len(in.Fields))
+		for i, f := range in.Fields {
+			val, isInline, err := s.resolveValueSource(f.Value, f.SecretRef)
+			if err != nil {
+				return toolErrorResult(err), nil
+			}
+			agFields[i] = agent.FillFormField{Ref: f.Ref, Value: val, InlineValue: isInline}
 		}
 		res, err := sess.FillForm(ctx, agent.FillFormInput{
 			SnapshotID: in.SnapshotID,
@@ -783,14 +996,24 @@ func (s *Server) callTool(ctx context.Context, name string, rawArgs json.RawMess
 	}
 }
 
-func (s *Server) resolveValueSource(val *string, secretRef string) (string, bool, error) {
+func validateValueSource(val, secretRef *string) error {
 	hasVal := val != nil
-	hasRef := strings.TrimSpace(secretRef) != ""
+	hasRef := secretRef != nil
 	if hasVal == hasRef {
-		return "", false, errors.New("exactly one of value or secret_ref must be provided")
+		return errors.New("exactly one of value or secret_ref must be provided")
 	}
-	if hasRef {
-		secret, err := s.secrets(strings.TrimSpace(secretRef))
+	if hasRef && strings.TrimSpace(*secretRef) == "" {
+		return errors.New("secret_ref must not be empty")
+	}
+	return nil
+}
+
+func (s *Server) resolveValueSource(val, secretRef *string) (string, bool, error) {
+	if err := validateValueSource(val, secretRef); err != nil {
+		return "", false, err
+	}
+	if secretRef != nil {
+		secret, err := s.secrets(strings.TrimSpace(*secretRef))
 		if err != nil {
 			return "", false, err
 		}
@@ -831,6 +1054,17 @@ func toolErrorResult(err error) map[string]any {
 	return toolErrorWithData(err, nil)
 }
 
+func sanitizeInternalToolError(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "browser operation timed out"
+	case errors.Is(err, context.Canceled):
+		return "browser operation canceled"
+	default:
+		return "internal browser operation failed"
+	}
+}
+
 func toolErrorWithData(err error, partial any) map[string]any {
 	var se *safety.SafetyError
 	var body map[string]any
@@ -842,7 +1076,7 @@ func toolErrorWithData(err error, partial any) map[string]any {
 		body = map[string]any{
 			"error": map[string]any{
 				"code":      "INTERNAL_ERROR",
-				"message":   err.Error(),
+				"message":   sanitizeInternalToolError(err),
 				"retryable": false,
 				"next_step": "inspect session state and retry only if safe",
 			},

@@ -92,10 +92,15 @@ func (s *Session) markDead(reason DeadReason, detail string) {
 		s.mu.Unlock()
 		return
 	}
-	s.state = StateDead
-	s.deadReason = reason
-	s.deadDetail = detail
 	s.mu.Unlock()
 
 	_ = s.teardown("session_dead", audit.DecisionDeny, string(safety.ErrCodeSessionDead))
+
+	s.mu.Lock()
+	if s.state == StateRunning {
+		s.state = StateDead
+		s.deadReason = reason
+		s.deadDetail = detail
+	}
+	s.mu.Unlock()
 }

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/safety"
 	"github.com/amiraq1/nabd-browse/internal/session"
@@ -173,6 +174,74 @@ func (c *cdpClient) ClickNode(ctx context.Context, sessionID string, backendNode
 func (c *cdpClient) InsertText(ctx context.Context, sessionID string, backendNodeID int64, text string) error {
 	if err := c.conn.Call(ctx, sessionID, "DOM.focus", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
 		return notInteractableErr("element could not be focused")
+	}
+	var rn struct {
+		Object struct {
+			ObjectID string `json:"objectId"`
+		} `json:"object"`
+	}
+	if err := c.conn.Call(ctx, sessionID, "DOM.resolveNode", map[string]any{"backendNodeId": backendNodeID}, &rn); err != nil || rn.Object.ObjectID == "" {
+		return notInteractableErr("element could not be resolved")
+	}
+	defer func() {
+		rctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		defer cancel()
+		_ = c.conn.Call(rctx, sessionID, "Runtime.releaseObject", map[string]any{"objectId": rn.Object.ObjectID}, nil)
+	}()
+	var out struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	// Clear any existing value and verify focus remains on the target element
+	// before dispatching Input.insertText (without passing text into JS).
+	const prepFn = `function(){
+		if (this.disabled || this.readOnly) return "not_interactable";
+		const doc = this.ownerDocument || document;
+		const activeEl = () => {
+			const root = typeof this.getRootNode === "function" ? this.getRootNode() : doc;
+			return (root && root.activeElement) ? root.activeElement : doc.activeElement;
+		};
+		if (typeof this.focus === "function") { this.focus(); }
+		let cur = activeEl();
+		if (cur !== this && !this.contains(cur)) {
+			return "not_focused";
+		}
+		if ("value" in this) {
+			this.value = "";
+			this.dispatchEvent(new Event("input", {bubbles: true}));
+		} else if (this.isContentEditable) {
+			const win = doc.defaultView || window;
+			const sel = win.getSelection ? win.getSelection() : null;
+			if (sel) {
+				const range = doc.createRange();
+				range.selectNodeContents(this);
+				sel.removeAllRanges();
+				sel.addRange(range);
+			}
+			if (typeof doc.execCommand === "function") {
+				doc.execCommand("delete", false);
+			}
+		}
+		cur = activeEl();
+		if (cur !== this && !this.contains(cur)) {
+			return "focus_lost";
+		}
+		return "ok";
+	}`
+	if err := c.conn.Call(ctx, sessionID, "Runtime.callFunctionOn", map[string]any{
+		"objectId":            rn.Object.ObjectID,
+		"functionDeclaration": prepFn,
+		"returnByValue":       true,
+	}, &out); err != nil {
+		return err
+	}
+	switch out.Result.Value {
+	case "ok":
+	case "not_focused", "focus_lost":
+		return notInteractableErr("focus did not remain on target element")
+	default:
+		return notInteractableErr("element is disabled, read-only, or not interactable")
 	}
 	return c.conn.Call(ctx, sessionID, "Input.insertText", map[string]any{"text": text}, nil)
 }

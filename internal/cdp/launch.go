@@ -80,10 +80,12 @@ func NetworkHardeningFlags(proxyAddr string) []string {
 
 var forbiddenPrefixes = []string{
 	"--remote-debugging", "--remote-allow-origins", "--proxy-", "--no-proxy-server", "--enable-quic",
-	"--host-resolver", "--disable-features", "--enable-features", "--user-data-dir", "--headless",
-	"--disable-web-security", "--ignore-certificate-errors", "--allow-running-insecure-content",
+	"--host-resolver", "--host-rules", "--disable-features", "--enable-features", "--user-data-dir", "--headless",
+	"--disable-web-security", "--ignore-certificate-errors", "--ignore-ssl-errors", "--allow-insecure-localhost",
+	"--unsafely-treat-insecure-origin-as-secure", "--allow-running-insecure-content",
 	"--webrtc-", "--force-webrtc", "--enforce-webrtc", "--disable-quic", "--no-sandbox", "--single-process",
 	"--disable-site-isolation", "--disable-setuid-sandbox", "--disable-background-networking",
+	"--load-extension", "--disable-extensions-except",
 }
 
 func checkExtra(extra []string) error {

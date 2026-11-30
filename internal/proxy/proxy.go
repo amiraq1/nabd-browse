@@ -135,6 +135,9 @@ func New(cfg Config) (*Proxy, error) {
 		if fi.Mode()&os.ModeSymlink != 0 {
 			return nil, errors.New("proxy: parent directory must not be a symlink")
 		}
+		if err := checkPathOwner(fi, "parent directory"); err != nil {
+			return nil, err
+		}
 		if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o700 {
 			return nil, fmt.Errorf("proxy: parent directory permissions %04o; must be 0700", fi.Mode().Perm())
 		}
@@ -142,6 +145,9 @@ func New(cfg Config) (*Proxy, error) {
 		if err == nil {
 			if sfi.Mode()&os.ModeSymlink != 0 {
 				return nil, errors.New("proxy: socket path is a symlink")
+			}
+			if err := checkPathOwner(sfi, "existing socket"); err != nil {
+				return nil, err
 			}
 			if sfi.Mode()&os.ModeSocket != 0 {
 				_ = os.Remove(clean)
@@ -373,6 +379,10 @@ func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 		return
 	}
+	if r.Method == http.MethodConnect {
+		p.handleConnect(w, r)
+		return
+	}
 	// Scoped test origin handler: serves fixture pages for a synthetic host (e.g. "e2e.test")
 	// without weakening the SSRF policy for any real destination or private IP.
 	if p.cfg.TestOriginHandler != nil && p.cfg.TestOriginHost != "" {
@@ -395,10 +405,6 @@ func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
 			p.cfg.TestOriginHandler.ServeHTTP(w, r)
 			return
 		}
-	}
-	if r.Method == http.MethodConnect {
-		p.handleConnect(w, r)
-		return
 	}
 	if !r.URL.IsAbs() || r.URL.Scheme != "http" {
 		http.Error(w, "absolute http URL required", http.StatusBadRequest)

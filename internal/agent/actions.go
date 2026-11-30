@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,11 +44,12 @@ type Agent struct {
 	refs     *RefRegistry
 	ledger   *OutcomeLedger
 
-	gen      atomic.Uint64
-	snapSeq  atomic.Uint64
-	stateMu  sync.Mutex
-	lastURL  string
-	lastSens bool
+	gen         atomic.Uint64
+	snapSeq     atomic.Uint64
+	stateMu     sync.Mutex
+	lastURL     string
+	lastSens    bool
+	lastSnapGen uint64
 }
 
 // New constructs an Agent bound to sess.
@@ -369,7 +371,9 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 		})
 		return nil, sErr
 	}
+	decision := audit.DecisionAllow
 	if class.Level == safety.DecisionApprove {
+		decision = audit.DecisionApproval
 		tuple := safety.Tuple{
 			SessionID: a.sess.ID(),
 			TargetID:  a.sess.InitialPage().TargetID(),
@@ -386,17 +390,43 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 		}
 	}
 
+	prevOrigin := a.sess.PageOrigin()
+	a.stateMu.Lock()
+	prevPageURL := a.lastURL
+	a.stateMu.Unlock()
+	if prevPageURL == "" {
+		prevPageURL = prevOrigin
+	}
 	a.sess.SetPageOrigin(in.URL)
 	proxyBlockMark := a.sess.ProxyBlockSeq()
 	if err := a.client.Navigate(ctx, in.URL); err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			return nil, safety.NewError(safety.ErrCodeNavTimeout, "NAV_TIMEOUT", "navigation timed out", "retry goto or inspect with snapshot", true, nil)
-		}
+		a.sess.SetPageOrigin(prevOrigin)
+		a.stateMu.Lock()
+		a.lastSnapGen = 0
+		a.stateMu.Unlock()
 		if strings.Contains(err.Error(), "ERR_TUNNEL_CONNECTION_FAILED") || strings.Contains(err.Error(), "ERR_BLOCKED_BY_CLIENT") {
+			a.auditEntry(audit.Entry{
+				SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
+				Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
+				Decision: audit.DecisionDeny, ApprovalID: in.ApprovalID, Outcome: string(safety.ErrCodeSSRFBlocked),
+			})
 			return nil, safety.NewSSRFBlocked("NAV_BLOCKED", "navigation blocked by proxy or fetch policy")
 		}
-		if reason, blocked := a.sess.BlockedHostSince(proxyBlockMark, urlHostname(in.URL)); blocked {
+		if reason, blocked := a.sess.BlockedHostSince(proxyBlockMark); blocked {
+			a.auditEntry(audit.Entry{
+				SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
+				Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
+				Decision: audit.DecisionDeny, ApprovalID: in.ApprovalID, Outcome: string(safety.ErrCodeSSRFBlocked),
+			})
 			return nil, safety.NewSSRFBlocked("NAV_BLOCKED", fmt.Sprintf("navigation blocked by proxy policy: %s", reason))
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			a.auditEntry(audit.Entry{
+				SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
+				Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
+				Decision: decision, ApprovalID: in.ApprovalID, Outcome: string(safety.ErrCodeNavTimeout),
+			})
+			return nil, safety.NewError(safety.ErrCodeNavTimeout, "NAV_TIMEOUT", "navigation timed out", "retry goto or inspect with snapshot", true, nil)
 		}
 		unknown = true
 		detail = err.Error()
@@ -405,28 +435,35 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 		a.auditEntry(audit.Entry{
 			SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
 			Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
-			Decision: audit.DecisionAllow, Outcome: string(safety.ErrCodeUnknownOutcome),
+			Decision: decision, ApprovalID: in.ApprovalID, Outcome: string(safety.ErrCodeUnknownOutcome),
 		})
 		return nil, uErr
 	}
 
 	pageURL, title, _ := a.client.PageInfo(ctx, a.sess.InitialPage().SessionID())
-	if reason, blocked := a.sess.BlockedHostSince(proxyBlockMark, urlHostname(in.URL), urlHostname(pageURL)); blocked {
+	if reason, blocked := a.sess.BlockedHostSince(proxyBlockMark); blocked {
 		// Chromium renders HTTP 403 responses from an HTTP proxy on plain http://
-		// navigations as page loads; convert proxy SSRF rejections into SSRF_BLOCKED.
-		a.redactor.ResetDocument()
+		// navigations (or 302 redirects into loopback/private IPs) as page loads;
+		// restore the previous page origin and convert to SSRF_BLOCKED.
 		a.gen.Add(1)
-		a.sess.SetPageOrigin("")
+		a.sess.SetPageOrigin(prevOrigin)
+		a.stateMu.Lock()
+		a.lastSnapGen = 0
+		a.stateMu.Unlock()
 		a.auditEntry(audit.Entry{
 			SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
 			Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
-			Decision: audit.DecisionDeny, Outcome: string(safety.ErrCodeSSRFBlocked),
+			Decision: audit.DecisionDeny, ApprovalID: in.ApprovalID, Outcome: string(safety.ErrCodeSSRFBlocked),
 		})
 		return nil, safety.NewSSRFBlocked("NAV_BLOCKED", fmt.Sprintf("navigation blocked by proxy policy: %s", reason))
 	}
 
-	// Document navigation starts a fresh document epoch for sticky redaction.
-	a.redactor.ResetDocument()
+	// Document navigation starts a fresh document epoch for sticky redaction,
+	// unless this is a same-document #fragment navigation.
+	sameDocFragment := isSameDocumentFragmentNav(prevPageURL, in.URL) && (pageURL == "" || stripFragment(pageURL) == stripFragment(prevPageURL))
+	if !sameDocFragment {
+		a.redactor.ResetDocument()
+	}
 	gen := a.gen.Add(1)
 	if pageURL == "" {
 		pageURL = in.URL
@@ -434,7 +471,10 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 	a.sess.SetPageOrigin(pageURL)
 	a.stateMu.Lock()
 	a.lastURL = pageURL
-	a.lastSens = false
+	if !sameDocFragment {
+		a.lastSens = false
+	}
+	a.lastSnapGen = 0
 	a.stateMu.Unlock()
 
 	cleanTitle, _, _ := SanitizeText(title, NameMaxRunes)
@@ -442,7 +482,7 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 	a.auditEntry(audit.Entry{
 		SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
 		Action: safety.ActionGoto, URL: cleanURL, Intent: in.Intent,
-		Decision: audit.DecisionAllow, ApprovalID: in.ApprovalID, Outcome: audit.OutcomeConfirmed,
+		Decision: decision, ApprovalID: in.ApprovalID, Outcome: audit.OutcomeConfirmed,
 	})
 	return &GotoResult{
 		URL:           cleanURL,
@@ -481,7 +521,12 @@ func (a *Agent) Fill(ctx context.Context, in FillInput) (*ActionResult, error) {
 		func(entry RefEntry) []audit.Field {
 			return []audit.Field{{Ref: entry.Ref, Sensitivity: auditSensitivity(entry), Value: in.Value}}
 		},
-		nil,
+		func(entry RefEntry) error {
+			if in.InlineValue && isInlineForbiddenField(entry) {
+				return safety.NewPolicyDenied("INLINE_SENSITIVE_VALUE_FORBIDDEN", "sensitive field requires stdin, fd, or secret_ref instead of inline value")
+			}
+			return nil
+		},
 		func(entry RefEntry, pageURL string) safety.ActionInput {
 			return safety.ActionInput{
 				Mode:       a.sess.Mode(),
@@ -496,9 +541,6 @@ func (a *Agent) Fill(ctx context.Context, in FillInput) (*ActionResult, error) {
 			}
 		},
 		func(entry RefEntry) error {
-			if in.InlineValue && isInlineForbiddenField(entry) {
-				return safety.NewPolicyDenied("INLINE_SENSITIVE_VALUE_FORBIDDEN", "sensitive field requires stdin, fd, or secret_ref instead of inline value")
-			}
 			return a.client.InsertText(ctx, a.sess.InitialPage().SessionID(), entry.BackendNodeID, in.Value)
 		},
 	)
@@ -570,6 +612,12 @@ func (a *Agent) Scroll(ctx context.Context, in ScrollInput) (*ActionResult, erro
 			return nil, err
 		}
 		backendID = entry.BackendNodeID
+	} else if in.Ref == 0 {
+		if err := a.refs.ResolveSnapshot(a.sess.ID(), a.sess.InitialPage().TargetID(), in.SnapshotID, a.gen.Load()); err != nil {
+			return nil, err
+		}
+	} else {
+		return nil, staleRefError("ref must be >= 0")
 	}
 
 	if _, sErr := safety.Classify(safety.ActionInput{
@@ -651,7 +699,7 @@ func (a *Agent) FillForm(ctx context.Context, in FillFormInput) (*FillFormResult
 	}
 
 	pageURL := a.currentPageURL(ctx)
-	batchFP := ComputeFingerprint(safety.ActionFillForm, "", "main", "form", "", actionOrigin, strings.Join(batchFPParts, ","))
+	batchFP := ComputeFingerprint(safety.ActionFillForm, "", "main", "form", "", "", actionOrigin, strings.Join(batchFPParts, ","), false)
 	class, sErr := safety.Classify(safety.ActionInput{
 		Mode:       a.sess.Mode(),
 		Action:     safety.ActionFillForm,
@@ -692,7 +740,18 @@ func (a *Agent) FillForm(ctx context.Context, in FillFormInput) (*FillFormResult
 		}, pageURL, in.Intent); err != nil {
 			return nil, err
 		}
-		endWindow = a.sess.BeginApprovedWindow()
+		var allowed []string
+		for _, e := range entries {
+			if o := originOfURL(e.FormActionOrigin); o != "" {
+				allowed = append(allowed, o)
+			}
+		}
+		if len(allowed) == 0 {
+			if o := originOfURL(pageURL); o != "" {
+				allowed = append(allowed, o)
+			}
+		}
+		endWindow = a.sess.BeginApprovedWindow(allowed...)
 		defer endWindow()
 	}
 
@@ -705,6 +764,9 @@ func (a *Agent) FillForm(ctx context.Context, in FillFormInput) (*FillFormResult
 	anyFilled := false
 	for i, f := range in.Fields {
 		if err := a.client.InsertText(ctx, a.sess.InitialPage().SessionID(), entries[i].BackendNodeID, f.Value); err != nil {
+			if endWindow != nil {
+				endWindow()
+			}
 			var se *safety.SafetyError
 			if errors.As(err, &se) {
 				results[i] = FillFieldResult{Ref: f.Ref, Status: "failed", Error: string(se.Code)}
@@ -748,6 +810,9 @@ func (a *Agent) FillForm(ctx context.Context, in FillFormInput) (*FillFormResult
 		results[i] = FillFieldResult{Ref: f.Ref, Status: "filled"}
 		anyFilled = true
 	}
+	if endWindow != nil {
+		endWindow()
+	}
 
 	settled := waitDOMQuiet(ctx, a.client, a.sess.InitialPage().SessionID(), a.domQuiet, a.domCeiling)
 	gen := a.gen.Add(1)
@@ -776,22 +841,45 @@ func (a *Agent) Screenshot(ctx context.Context, in ScreenshotInput) (*Screenshot
 	}
 	a.sess.Touch()
 
+	genNow := a.gen.Load()
 	pageURL, title, _ := a.client.PageInfo(ctx, a.sess.InitialPage().SessionID())
 	a.stateMu.Lock()
 	if pageURL == "" {
 		pageURL = a.lastURL
 	}
 	hasSens := a.lastSens
+	lastSnapGen := a.lastSnapGen
 	a.stateMu.Unlock()
 
+	uncertain := false
+	if lastSnapGen != genNow {
+		// No snapshot has been inspected at this generation (e.g., right after Goto);
+		// run an internal snapshot without replacing RefRegistry, or mark uncertain.
+		snap, _, err := a.captureSnapshot(ctx, pageURL, false)
+		if err != nil {
+			uncertain = true
+		} else {
+			if snap.URL != "" {
+				pageURL = snap.URL
+			}
+			if snap.Title != "" {
+				title = snap.Title
+			}
+			a.stateMu.Lock()
+			hasSens = a.lastSens
+			a.stateMu.Unlock()
+		}
+	}
+
 	class, sErr := safety.Classify(safety.ActionInput{
-		Mode:                  a.sess.Mode(),
-		Action:                safety.ActionScreenshot,
-		PageURL:               pageURL,
-		PageOrigin:            originOfURL(pageURL),
-		PageTitle:             title,
-		PageHasSensitiveField: hasSens,
-		Custom:                a.customPolicy,
+		Mode:                    a.sess.Mode(),
+		Action:                  safety.ActionScreenshot,
+		PageURL:                 pageURL,
+		PageOrigin:              originOfURL(pageURL),
+		PageTitle:               title,
+		PageHasSensitiveField:   hasSens,
+		ClassificationUncertain: uncertain,
+		Custom:                  a.customPolicy,
 	})
 	if sErr != nil && class.Level == safety.DecisionDeny {
 		a.auditEntry(audit.Entry{
@@ -805,7 +893,7 @@ func (a *Agent) Screenshot(ctx context.Context, in ScreenshotInput) (*Screenshot
 	decision := audit.DecisionAllow
 	if class.Level == safety.DecisionApprove {
 		decision = audit.DecisionApproval
-		pageFP := ComputeFingerprint(safety.ActionScreenshot, "", "main", "document", "", originOfURL(pageURL), "")
+		pageFP := ComputeFingerprint(safety.ActionScreenshot, "", "main", "document", "", "", originOfURL(pageURL), "", hasSens || uncertain)
 		tuple := safety.Tuple{
 			SessionID:   a.sess.ID(),
 			TargetID:    a.sess.InitialPage().TargetID(),
@@ -846,7 +934,7 @@ func (a *Agent) runRefMutation(
 	ref int,
 	approvalID, intent string,
 	fieldsFn func(RefEntry) []audit.Field,
-	_ func(),
+	preCheckFn func(RefEntry) error,
 	classifyIn func(RefEntry, string) safety.ActionInput,
 	execFn func(RefEntry) error,
 ) (*ActionResult, error) {
@@ -869,11 +957,27 @@ func (a *Agent) runRefMutation(
 	}
 
 	pageURL := a.currentPageURL(ctx)
-	class, sErr := safety.Classify(classifyIn(entry, pageURL))
 	var auditFields []audit.Field
 	if fieldsFn != nil {
 		auditFields = fieldsFn(entry)
 	}
+	if preCheckFn != nil {
+		if pErr := preCheckFn(entry); pErr != nil {
+			outcome := string(safety.ErrCodePolicyDenied)
+			var se *safety.SafetyError
+			if errors.As(pErr, &se) {
+				outcome = string(se.Code)
+			}
+			a.auditEntry(audit.Entry{
+				SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(), SnapshotID: snapshotID,
+				Action: action, Ref: ref, Fingerprint: entry.Fingerprint, URL: pageURL, Intent: intent,
+				Decision: audit.DecisionDeny, Outcome: outcome, Fields: auditFields,
+			})
+			return nil, pErr
+		}
+	}
+
+	class, sErr := safety.Classify(classifyIn(entry, pageURL))
 	if sErr != nil && class.Level == safety.DecisionDeny {
 		a.auditEntry(audit.Entry{
 			SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(), SnapshotID: snapshotID,
@@ -884,41 +988,49 @@ func (a *Agent) runRefMutation(
 	}
 
 	decision := audit.DecisionAllow
+	var endWindow func()
 	if class.Level == safety.DecisionApprove {
 		decision = audit.DecisionApproval
-		// Re-verify live fingerprint and page URL right before Consume (§8.4 item 6).
+		// Re-verify live fingerprint and page URL right before Request/Consume (§8.4 item 6).
 		liveEntry, lErr := a.resolveAndVerifyLive(ctx, snapshotID, ref)
-		liveURL := a.currentPageURL(ctx)
-		fp := "stale-or-missing-node"
-		if lErr == nil {
-			fp = liveEntry.Fingerprint
+		if lErr != nil {
+			return nil, lErr
 		}
+		liveURL := a.currentPageURL(ctx)
 		tuple := safety.Tuple{
 			SessionID:   a.sess.ID(),
 			TargetID:    a.sess.InitialPage().TargetID(),
 			SnapshotID:  snapshotID,
 			Action:      action,
 			Ref:         ref,
-			Fingerprint: fp,
+			Fingerprint: liveEntry.Fingerprint,
 			URL:         liveURL,
 		}
 		if err := a.enforceApproval(approvalID, tuple, safety.Summary{
 			Action:      action,
 			Origin:      originOfURL(liveURL),
-			Role:        entry.Role,
-			Name:        entry.Name,
+			Role:        liveEntry.Role,
+			Name:        liveEntry.Name,
 			Reasons:     class.Reasons,
 			AgentIntent: intent,
 		}, liveURL, intent); err != nil {
 			return nil, err
 		}
-		endWindow := a.sess.BeginApprovedWindow()
+		targetOrigin := originOfURL(liveEntry.FormActionOrigin)
+		if targetOrigin == "" {
+			targetOrigin = originOfURL(liveURL)
+		}
+		endWindow = a.sess.BeginApprovedWindow(targetOrigin)
 		defer endWindow()
 	}
 
-	if err := execFn(entry); err != nil {
+	execErr := execFn(entry)
+	if endWindow != nil {
+		endWindow()
+	}
+	if execErr != nil {
 		var se *safety.SafetyError
-		if errors.As(err, &se) {
+		if errors.As(execErr, &se) {
 			a.auditEntry(audit.Entry{
 				SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(), SnapshotID: snapshotID,
 				Action: action, Ref: ref, Fingerprint: entry.Fingerprint, URL: pageURL, Intent: intent,
@@ -927,7 +1039,7 @@ func (a *Agent) runRefMutation(
 			return nil, se
 		}
 		unknown = true
-		detail = err.Error()
+		detail = execErr.Error()
 		a.gen.Add(1)
 		a.auditEntry(audit.Entry{
 			SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(), SnapshotID: snapshotID,
@@ -979,23 +1091,43 @@ func (a *Agent) resolveAndVerifyLive(ctx context.Context, snapshotID string, ref
 	if err != nil {
 		return RefEntry{}, err
 	}
-	domInfo, err := a.client.DescribeNode(ctx, a.sess.InitialPage().SessionID(), entry.BackendNodeID)
+	cdpSID := a.sess.InitialPage().SessionID()
+	domInfo, err := a.client.DescribeNode(ctx, cdpSID, entry.BackendNodeID)
 	if err != nil {
 		return RefEntry{}, staleRefError("referenced element no longer exists in live DOM")
 	}
 	fOrigin := domInfo.FormActionOrigin
 	if fOrigin == "" {
-		fOrigin = entry.FormActionOrigin
+		if entry.OwnFormAction {
+			return RefEntry{}, staleRefError("element formaction was removed since snapshot")
+		}
+		if entry.FormBackendNodeID > 0 {
+			formInfo, fErr := a.client.DescribeNode(ctx, cdpSID, entry.FormBackendNodeID)
+			if fErr != nil {
+				return RefEntry{}, staleRefError("parent form no longer exists in live DOM")
+			}
+			fOrigin = formInfo.FormActionOrigin
+			if fOrigin == "" && entry.InheritedFormAction {
+				return RefEntry{}, staleRefError("parent form action was removed since snapshot")
+			}
+		}
+		if fOrigin == "" {
+			fOrigin = entry.FormActionOrigin
+		}
 	}
 	inputType := strings.ToLower(strings.TrimSpace(domInfo.Attrs["type"]))
+	ac := normalizedAutocomplete(domInfo.Attrs)
+	domSens := IsSensitiveDOM(domInfo.Tag, domInfo.Attrs)
 	liveFP := ComputeFingerprint(
 		entry.Role,
 		entry.Name,
 		entry.FrameID,
 		domInfo.Tag,
 		inputType,
+		ac,
 		fOrigin,
 		entry.ContainerContext,
+		domSens,
 	)
 	if liveFP != entry.Fingerprint {
 		return RefEntry{}, staleRefError("live element fingerprint changed since snapshot")
@@ -1041,13 +1173,14 @@ func (a *Agent) captureSnapshot(ctx context.Context, fallbackURL string, registe
 	}
 
 	if registerRefs {
-		a.refs.Put(targetID, snapID, gen, built.refs)
+		a.refs.Put(a.sess.ID(), targetID, snapID, gen, built.refs)
 	}
 	a.stateMu.Lock()
 	a.lastURL = built.snap.URL
 	if built.pageHasSensitive {
 		a.lastSens = true
 	}
+	a.lastSnapGen = gen
 	a.stateMu.Unlock()
 	return built.snap, built.rawJSON, nil
 }
@@ -1075,14 +1208,21 @@ func fieldSpecFromEntry(e RefEntry) safety.FieldSpec {
 		InputType:    e.InputType,
 		Autocomplete: e.Autocomplete,
 		Name:         e.Name,
+		Sensitive:    e.Sensitive,
 	}
 }
 
 func isInlineForbiddenField(e RefEntry) bool {
-	if e.InputType == "password" {
+	if e.Sensitive || strings.EqualFold(strings.TrimSpace(e.InputType), "password") {
 		return true
 	}
-	return strings.HasPrefix(e.Autocomplete, "cc-") || e.Autocomplete == "one-time-code"
+	ac := strings.ToLower(strings.TrimSpace(e.Autocomplete))
+	for _, tok := range strings.Fields(ac) {
+		if strings.HasPrefix(tok, "cc-") || tok == "one-time-code" || tok == "current-password" || tok == "new-password" {
+			return true
+		}
+	}
+	return false
 }
 
 func auditSensitivity(e RefEntry) audit.Sensitivity {
@@ -1090,4 +1230,24 @@ func auditSensitivity(e RefEntry) audit.Sensitivity {
 		return audit.SensitivitySensitive
 	}
 	return audit.SensitivityNotSensitive
+}
+
+func stripFragment(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil {
+		if idx := strings.IndexByte(raw, '#'); idx >= 0 {
+			return raw[:idx]
+		}
+		return raw
+	}
+	u.Fragment = ""
+	u.RawFragment = ""
+	return u.String()
+}
+
+func isSameDocumentFragmentNav(prevRaw, targetRaw string) bool {
+	if prevRaw == "" || !strings.Contains(targetRaw, "#") {
+		return false
+	}
+	return stripFragment(prevRaw) == stripFragment(targetRaw)
 }

@@ -177,3 +177,44 @@ func TestApprovalConcurrentSingleUse(t *testing.T) {
 		t.Fatalf("wins=%d stale=%d, want 1 win and %d stale", wins.Load(), stale.Load(), workers-1)
 	}
 }
+
+func TestF12ApprovalStorePrunesExpiredAndConsumedBoundsMemory(t *testing.T) {
+	now := time.Unix(1000, 0).UTC()
+	store := NewApprovalStore(ApprovalConfig{
+		TTL: 10 * time.Second,
+		Now: func() time.Time { return now },
+	})
+	tuple := sampleTuple()
+
+	// Within [ttl, 2*ttl) an expired approval still reports APPROVAL_STALE rather than vanishing.
+	p1, _ := store.Gate().Request(tuple, Summary{})
+	now = now.Add(12 * time.Second)
+	if err := store.Gate().Consume(p1.ID, tuple); err == nil || err.(*SafetyError).Code != ErrCodeApprovalStale {
+		t.Fatalf("Consume just after ttl = %v, want APPROVAL_STALE", err)
+	}
+
+	// Once past 2*ttl grace, requesting a new approval prunes old expired records.
+	now = now.Add(15 * time.Second)
+	_, _ = store.Gate().Request(tuple, Summary{})
+	store.mu.Lock()
+	_, stillPresent := store.records[p1.ID]
+	store.mu.Unlock()
+	if stillPresent {
+		t.Fatalf("expected expired record %s past grace TTL to be pruned", p1.ID)
+	}
+
+	// Verify high-throughput approvals stay capped below maxApprovalRecords.
+	for i := 0; i < maxApprovalRecords+100; i++ {
+		p, sErr := store.Gate().Request(tuple, Summary{})
+		if sErr == nil {
+			t.Fatal("expected approval request")
+		}
+		_ = store.Approver().Reject(p.ID)
+	}
+	store.mu.Lock()
+	n := len(store.records)
+	store.mu.Unlock()
+	if n > maxApprovalRecords {
+		t.Fatalf("approval store records = %d, exceeded bound %d", n, maxApprovalRecords)
+	}
+}

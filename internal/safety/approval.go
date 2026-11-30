@@ -159,6 +159,7 @@ func (s *ApprovalStore) request(tuple Tuple, summary Summary) (PendingApproval, 
 	}
 
 	s.mu.Lock()
+	s.pruneLocked(now)
 	s.records[id] = &approvalRecord{
 		tuple:     tuple,
 		summary:   summary,
@@ -174,14 +175,39 @@ func (s *ApprovalStore) request(tuple Tuple, summary Summary) (PendingApproval, 
 	return pending, sErr
 }
 
+const maxApprovalRecords = 2048
+
+// pruneLocked removes records well past expiry (past an extra grace TTL) and,
+// if the map still grows large under high throughput, drops oldest inactive entries.
+func (s *ApprovalStore) pruneLocked(now time.Time) {
+	grace := s.ttl
+	for id, rec := range s.records {
+		if !now.Before(rec.expiresAt.Add(grace)) {
+			delete(s.records, id)
+		}
+	}
+	if len(s.records) < maxApprovalRecords {
+		return
+	}
+	for id, rec := range s.records {
+		if rec.consumed || rec.rejected || !now.Before(rec.expiresAt) {
+			delete(s.records, id)
+			if len(s.records) < maxApprovalRecords {
+				return
+			}
+		}
+	}
+}
+
 func (s *ApprovalStore) approve(id string) error {
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, ok := s.records[id]
 	if !ok {
 		return errors.New("safety: unknown approval id")
 	}
-	if rec.consumed || rec.rejected || !s.now().Before(rec.expiresAt) {
+	if rec.consumed || rec.rejected || !now.Before(rec.expiresAt) {
 		rec.consumed = true
 		return NewApprovalStale("APPROVAL_UNUSABLE", "approval has expired or already been invalidated")
 	}
@@ -190,6 +216,7 @@ func (s *ApprovalStore) approve(id string) error {
 }
 
 func (s *ApprovalStore) reject(id string) error {
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, ok := s.records[id]
@@ -198,6 +225,7 @@ func (s *ApprovalStore) reject(id string) error {
 	}
 	rec.rejected = true
 	rec.consumed = true
+	s.pruneLocked(now)
 	return nil
 }
 
@@ -215,6 +243,7 @@ func (s *ApprovalStore) consume(id string, current Tuple) error {
 	if id == "" {
 		return NewApprovalRequired("", "MISSING_APPROVAL_ID", "approval_id is required", nil)
 	}
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	rec, ok := s.records[id]
@@ -224,7 +253,7 @@ func (s *ApprovalStore) consume(id string, current Tuple) error {
 	if rec.rejected || rec.consumed {
 		return NewApprovalStale("APPROVAL_ALREADY_USED", "approval has already been consumed or rejected")
 	}
-	if !s.now().Before(rec.expiresAt) {
+	if !now.Before(rec.expiresAt) {
 		rec.consumed = true
 		return NewApprovalStale("APPROVAL_EXPIRED", "approval ttl elapsed")
 	}
@@ -237,5 +266,6 @@ func (s *ApprovalStore) consume(id string, current Tuple) error {
 		return NewApprovalStale("APPROVAL_TUPLE_MISMATCH", "target fingerprint, url, ref, or action changed after approval")
 	}
 	rec.consumed = true
+	s.pruneLocked(now)
 	return nil
 }

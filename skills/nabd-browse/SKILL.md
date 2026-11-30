@@ -12,8 +12,9 @@ description: Safe headless browser control via nbrowse CLI and MCP stdio using s
 
 ## Sensitive Values (Passwords, OTP, Cards)
 - **NEVER** pass sensitive values on the CLI command line (`ps`/logs leak).
-- In CLI, pipe via `--stdin`, pass `--fd <n>`, or use `--secret-ref <name>`.
-- In MCP, pass non-sensitive strings inline via `value`, or use `"secret_ref:<name>"` for configured environment secrets. Sensitive fields reject inline literals with `POLICY_DENIED`.
+- In CLI `fill`, pipe via `--stdin`, pass `--fd <n>`, or use `--secret-ref <name>` (resolves `NBROWSE_SECRET_<NAME>`).
+- In CLI `fill-form`, pass JSON `[{"ref": <n>, "value": "..."}]` via `--stdin`/`--fd`, using `{"ref": <n>, "secret_ref": "<name>"}` for sensitive fields (never set both `value` and `secret_ref`, and `ref >= 1`).
+- In MCP (`browser_fill` / `browser_fill_form`), pass non-sensitive strings via `value` or out-of-band secrets via the separate `secret_ref` parameter (never both). Sensitive fields reject inline `value` literals with `POLICY_DENIED`.
 
 ## Typical CLI Workflow
 1. Check host readiness (does not open a browsing session): `nbrowse doctor`
@@ -33,6 +34,7 @@ description: Safe headless browser control via nbrowse CLI and MCP stdio using s
 
 - `browser_approve` / `eval` / `expand` / `browser_resolve_unknown` do not exist in MVP.
 - Pass `approval_id` only when retrying the exact action after human out-of-band approval.
+- Standalone `nbrowse mcp` stdio runs without an out-of-band human `Approver`: `APPROVAL_REQUIRED` actions remain blocked in `interactive-approval` unless a host embeds `mcp.NewManagedBackendWithConfig` with `OnSessionOpen`, or the operator runs `nbrowse mcp --default-mode read-only`.
 
 ## Handling Safety & Error States
 - **`APPROVAL_REQUIRED` (CLI exit 3):** Stop and present the `approval_id` and context to the human operator. The human approves out-of-band in a real `/dev/tty` via `nbrowse approve <approval_id>` (or `nbrowse reject <approval_id>`), then you retry the identical request with `approval_id`.

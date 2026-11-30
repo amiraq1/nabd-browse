@@ -31,7 +31,15 @@ func serveDaemonUnix(_ context.Context, _ string, _ time.Duration, _ daemonOpenF
 	return errDaemonUnsupported
 }
 
+func serveDaemonUnixWithAudit(_ context.Context, _, _ string, _ time.Duration, _ daemonOpenFunc) error {
+	return errDaemonUnsupported
+}
+
 func ensureDaemonRunning(_ string, _ time.Duration) error {
+	return errDaemonUnsupported
+}
+
+func ensureDaemonRunningWithAudit(_, _ string, _ time.Duration) error {
 	return errDaemonUnsupported
 }
 

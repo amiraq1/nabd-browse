@@ -69,6 +69,8 @@ type FetchGuardConfig struct {
 // CDP and cannot cancel a WebSocket handshake by itself; actual WebSocket network
 // enforcement relies on Chromium's --proxy-server=http://... (sending CONNECT
 // through internal/proxy) and OS-level egress confinement.
+const maxPrevURLs = 4096
+
 type FetchGuard struct {
 	conn CDPConn
 	cfg  FetchGuardConfig
@@ -76,10 +78,12 @@ type FetchGuard struct {
 	originMu   sync.RWMutex
 	pageOrigin string
 
-	mu      sync.Mutex
-	prevURL map[string]string
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
+	mu        sync.Mutex
+	prevURL   map[string]string
+	prevOrder []string
+	prevHead  int
+	cancel    context.CancelFunc
+	wg        sync.WaitGroup
 }
 
 // NewFetchGuard constructs a FetchGuard over conn.
@@ -120,9 +124,18 @@ func (g *FetchGuard) currentPageOrigin() string {
 	return g.pageOrigin
 }
 
+// PageOrigin returns the current tracked top-level page origin.
+func (g *FetchGuard) PageOrigin() string {
+	return g.currentPageOrigin()
+}
+
 // Start enables CDP Fetch interception (with handleAuthRequests=true) and
-// Network monitoring, and launches the event handling loop until ctx is canceled.
+// Network monitoring using ctx only for the initial enable calls, then runs
+// the persistent event loop on an internal context canceled strictly on Close.
 func (g *FetchGuard) Start(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	pausedCh, unsubPaused := g.conn.Subscribe("Fetch.requestPaused")
 	authCh, unsubAuth := g.conn.Subscribe("Fetch.authRequired")
 	wsCh, unsubWS := g.conn.Subscribe("Network.webSocketCreated")
@@ -145,7 +158,7 @@ func (g *FetchGuard) Start(ctx context.Context) error {
 		return err
 	}
 
-	lctx, cancel := context.WithCancel(ctx)
+	lctx, cancel := context.WithCancel(context.Background())
 	g.mu.Lock()
 	g.cancel = cancel
 	g.mu.Unlock()
@@ -229,8 +242,15 @@ func (g *FetchGuard) handlePaused(ctx context.Context, raw json.RawMessage) {
 	if pr.RedirectedRequestID != "" {
 		prevURL = g.prevURL[pr.RedirectedRequestID]
 	}
-	if len(g.prevURL) >= 4096 {
-		clear(g.prevURL)
+	if _, exists := g.prevURL[pr.RequestID]; !exists {
+		if len(g.prevOrder) < maxPrevURLs {
+			g.prevOrder = append(g.prevOrder, pr.RequestID)
+		} else {
+			evict := g.prevOrder[g.prevHead]
+			delete(g.prevURL, evict)
+			g.prevOrder[g.prevHead] = pr.RequestID
+			g.prevHead = (g.prevHead + 1) % maxPrevURLs
+		}
 	}
 	g.prevURL[pr.RequestID] = pr.URL
 	g.mu.Unlock()

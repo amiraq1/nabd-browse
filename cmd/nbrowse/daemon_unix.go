@@ -5,8 +5,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -139,7 +137,7 @@ func reapStaleStates(runDir string) {
 		}
 		var state daemonStateFile
 		if err := json.Unmarshal(b, &state); err != nil || !pidAlive(state.PID) {
-			if state.EnginePID > 1 && looksLikeManagedEngine(state.EnginePID, state.SessionID) {
+			if state.EnginePID > 1 && looksLikeManagedEngine(state.EnginePID, state.ProfileDir) {
 				_ = syscall.Kill(state.EnginePID, syscall.SIGKILL)
 			}
 			_ = os.Remove(p)
@@ -157,13 +155,41 @@ func reapStaleStates(runDir string) {
 	}
 }
 
-func looksLikeManagedEngine(pid int, _ string) bool {
+func looksLikeManagedEngine(pid int, profileDir string) bool {
+	cleanProfile := filepath.Clean(strings.TrimSpace(profileDir))
+	if pid <= 1 || cleanProfile == "" || cleanProfile == "." || cleanProfile == string(filepath.Separator) {
+		return false
+	}
 	b, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "cmdline"))
 	if err != nil {
 		return false
 	}
-	s := string(b)
-	return strings.Contains(s, "nabd-profile-") || strings.Contains(s, "--proxy-server=")
+	return matchesManagedEngineCmdline(b, cleanProfile)
+}
+
+func matchesManagedEngineCmdline(cmdline []byte, profileDir string) bool {
+	cleanProfile := filepath.Clean(strings.TrimSpace(profileDir))
+	if cleanProfile == "" || cleanProfile == "." || cleanProfile == string(filepath.Separator) {
+		return false
+	}
+	args := strings.Split(string(cmdline), "\x00")
+	hasRemotePipe := false
+	hasProfile := false
+	for i, a := range args {
+		if a == "--remote-debugging-pipe" {
+			hasRemotePipe = true
+		}
+		if strings.HasPrefix(a, "--user-data-dir=") {
+			if filepath.Clean(strings.TrimPrefix(a, "--user-data-dir=")) == cleanProfile {
+				hasProfile = true
+			}
+		} else if a == "--user-data-dir" && i+1 < len(args) {
+			if filepath.Clean(args[i+1]) == cleanProfile {
+				hasProfile = true
+			}
+		}
+	}
+	return hasRemotePipe && hasProfile
 }
 
 func listenVerifiedSocket(sockPath string) (net.Listener, error) {
@@ -201,6 +227,10 @@ func dialSocket(sockPath string) (net.Conn, error) {
 }
 
 func serveDaemonUnix(ctx context.Context, runDir string, exitAfterIdle time.Duration, openFn daemonOpenFunc) error {
+	return serveDaemonUnixWithAudit(ctx, runDir, "", exitAfterIdle, openFn)
+}
+
+func serveDaemonUnixWithAudit(ctx context.Context, runDir, auditDir string, exitAfterIdle time.Duration, openFn daemonOpenFunc) error {
 	if err := ensureSafeRunDir(runDir); err != nil {
 		return err
 	}
@@ -212,10 +242,16 @@ func serveDaemonUnix(ctx context.Context, runDir string, exitAfterIdle time.Dura
 	}
 	defer unlock()
 
+	aud, err := openDaemonAuditLogger(auditDir)
+	if err != nil {
+		return fmt.Errorf("open daemon audit logger: %w", err)
+	}
+
 	agentPath := filepath.Join(runDir, agentSocketName)
 	adminPath := filepath.Join(runDir, adminSocketName)
 	agentLn, err := listenVerifiedSocket(agentPath)
 	if err != nil {
+		_ = aud.Close()
 		return err
 	}
 	defer func() {
@@ -225,6 +261,7 @@ func serveDaemonUnix(ctx context.Context, runDir string, exitAfterIdle time.Dura
 
 	adminLn, err := listenVerifiedSocket(adminPath)
 	if err != nil {
+		_ = aud.Close()
 		return err
 	}
 	defer func() {
@@ -233,6 +270,7 @@ func serveDaemonUnix(ctx context.Context, runDir string, exitAfterIdle time.Dura
 	}()
 
 	core := newDaemonCore(runDir, exitAfterIdle, openFn)
+	core.audit = aud
 	defer core.closeAll()
 
 	srvCtx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
@@ -246,19 +284,27 @@ func serveDaemonUnix(ctx context.Context, runDir string, exitAfterIdle time.Dura
 			if err != nil {
 				return
 			}
+			wg.Add(1)
 			go func(c net.Conn) {
+				defer wg.Done()
 				defer c.Close()
 				if err := verifyPeerCred(c); err != nil {
+					_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
 					writeIPCResponse(c, ipcResponse{OK: false, Error: toSafetyError(err)})
 					return
 				}
+				_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
 				dec := json.NewDecoder(io.LimitReader(c, 8<<20))
 				var req ipcRequest
 				if err := dec.Decode(&req); err != nil {
+					_ = c.SetWriteDeadline(time.Now().Add(5 * time.Second))
 					writeIPCResponse(c, ipcResponse{OK: false, Error: toSafetyError(err)})
 					return
 				}
-				writeIPCResponse(c, handler(srvCtx, req))
+				_ = c.SetReadDeadline(time.Time{})
+				resp := handler(srvCtx, req)
+				_ = c.SetWriteDeadline(time.Now().Add(10 * time.Second))
+				writeIPCResponse(c, resp)
 			}(conn)
 		}
 	}
@@ -290,6 +336,10 @@ func serveDaemonUnix(ctx context.Context, runDir string, exitAfterIdle time.Dura
 }
 
 func ensureDaemonRunning(runDir string, exitAfterIdle time.Duration) error {
+	return ensureDaemonRunningWithAudit(runDir, "", exitAfterIdle)
+}
+
+func ensureDaemonRunningWithAudit(runDir, auditDir string, exitAfterIdle time.Duration) error {
 	if err := ensureSafeRunDir(runDir); err != nil {
 		return err
 	}
@@ -310,7 +360,11 @@ func ensureDaemonRunning(runDir string, exitAfterIdle time.Duration) error {
 	}
 	defer devNull.Close()
 
-	cmd := exec.Command(exe, "_daemon", "--run-dir", runDir, "--exit-after-idle", exitAfterIdle.String())
+	daemonArgs := []string{"_daemon", "--run-dir", runDir, "--exit-after-idle", exitAfterIdle.String()}
+	if strings.TrimSpace(auditDir) != "" {
+		daemonArgs = append(daemonArgs, "--audit-dir", auditDir)
+	}
+	cmd := exec.Command(exe, daemonArgs...)
 	cmd.Stdin = devNull
 	cmd.Stdout = devNull
 	cmd.Stderr = devNull
@@ -333,23 +387,36 @@ func ensureDaemonRunning(runDir string, exitAfterIdle time.Duration) error {
 	return errors.New("timed out waiting for nbrowse daemon sockets")
 }
 
+func extractPromptChallenge(promptLine string) (string, error) {
+	const prefix = `challenge="`
+	idx := strings.LastIndex(promptLine, prefix)
+	if idx < 0 {
+		return "", errors.New("TTY confirmation requires a daemon-issued challenge")
+	}
+	rest := promptLine[idx+len(prefix):]
+	end := strings.IndexByte(rest, '"')
+	if end <= 0 {
+		return "", errors.New("malformed daemon-issued TTY challenge")
+	}
+	ch := strings.TrimSpace(rest[:end])
+	if ch == "" {
+		return "", errors.New("empty daemon-issued TTY challenge")
+	}
+	return ch, nil
+}
+
 func confirmTTYChallenge(promptLine string) error {
+	challenge, err := extractPromptChallenge(promptLine)
+	if err != nil {
+		return err
+	}
 	tty, err := openTTYFile()
 	if err != nil {
 		return fmt.Errorf("human approval requires a real /dev/tty (piped stdin is rejected): %w", err)
 	}
 	defer tty.Close()
 
-	var raw [3]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return fmt.Errorf("generate TTY challenge: %w", err)
-	}
-	challenge := strings.ToUpper(hex.EncodeToString(raw[:]))
-	line := strings.ReplaceAll(promptLine, `challenge=""`, fmt.Sprintf("challenge=%q", challenge))
-	if !strings.Contains(line, challenge) {
-		line = line + fmt.Sprintf(" challenge=%q", challenge)
-	}
-	if _, err := fmt.Fprintf(tty, "%s\nType challenge %s to confirm: ", line, challenge); err != nil {
+	if _, err := fmt.Fprintf(tty, "%s\nType challenge %s to confirm: ", promptLine, challenge); err != nil {
 		return err
 	}
 	reader := bufio.NewReader(tty)

@@ -657,7 +657,7 @@ func TestProxyUnixSocket_ParentDirValidation(t *testing.T) {
 
 func TestProxy_TestOriginHandler(t *testing.T) {
 	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) {
-		if h == "blocked.private" {
+		if h == "blocked.private" || h == "e2e.test" {
 			return ip("10.0.0.1"), nil
 		}
 		return ip("203.0.113.9"), nil
@@ -727,5 +727,32 @@ func TestProxy_TestOriginHandler(t *testing.T) {
 	resp3.Body.Close()
 	if resp3.StatusCode != http.StatusForbidden {
 		t.Errorf("blocked destination status = %d, want 403", resp3.StatusCode)
+	}
+
+	// 4. CONNECT targeting TestOriginHost MUST go through handleConnect SSRF check (403),
+	// never short-circuit to TestOriginHandler (F-12).
+	originCalled = false
+	conn, _, status := func() (net.Conn, *bufio.Reader, string) {
+		cDial, dErr := net.Dial("tcp", p.Addr())
+		if dErr != nil {
+			t.Fatal(dErr)
+		}
+		t.Cleanup(func() { cDial.Close() })
+		_ = cDial.SetDeadline(time.Now().Add(5 * time.Second))
+		auth := base64.StdEncoding.EncodeToString([]byte("user:tok-secret"))
+		fmt.Fprintf(cDial, "CONNECT e2e.test:443 HTTP/1.1\r\nHost: e2e.test:443\r\nProxy-Authorization: Basic %s\r\n\r\n", auth)
+		br := bufio.NewReader(cDial)
+		stLine, rErr := br.ReadString('\n')
+		if rErr != nil {
+			t.Fatal(rErr)
+		}
+		return cDial, br, strings.TrimSpace(stLine)
+	}()
+	_ = conn
+	if !strings.Contains(status, "403") {
+		t.Fatalf("CONNECT to TestOriginHost returned %q, want 403 Forbidden", status)
+	}
+	if originCalled {
+		t.Fatal("CONNECT to TestOriginHost bypassed handleConnect into TestOriginHandler")
 	}
 }

@@ -20,28 +20,30 @@ import (
 )
 
 type cliDeps struct {
-	runDirFn      func() (string, error)
-	ensureDaemon  func(runDir string, exitAfterIdle time.Duration) error
-	sendIPC       func(sockPath, op string, payload any) (json.RawMessage, error)
-	confirmTTY    func(promptLine string) error
-	openManaged   daemonOpenFunc
-	lookupEnv     func(string) string
-	stdin         io.Reader
-	stdout        io.Writer
-	stderr        io.Writer
+	runDirFn          func() (string, error)
+	ensureDaemon      func(runDir string, exitAfterIdle time.Duration) error
+	ensureDaemonAudit func(runDir, auditDir string, exitAfterIdle time.Duration) error
+	sendIPC           func(sockPath, op string, payload any) (json.RawMessage, error)
+	confirmTTY        func(promptLine string) error
+	openManaged       daemonOpenFunc
+	lookupEnv         func(string) string
+	stdin             io.Reader
+	stdout            io.Writer
+	stderr            io.Writer
 }
 
 func defaultCLIDeps() cliDeps {
 	return cliDeps{
-		runDirFn:     defaultRunDir,
-		ensureDaemon: ensureDaemonRunning,
-		sendIPC:      sendIPC,
-		confirmTTY:   confirmTTYChallenge,
-		openManaged:  defaultDaemonOpen,
-		lookupEnv:    os.Getenv,
-		stdin:        os.Stdin,
-		stdout:       os.Stdout,
-		stderr:       os.Stderr,
+		runDirFn:          defaultRunDir,
+		ensureDaemon:      ensureDaemonRunning,
+		ensureDaemonAudit: ensureDaemonRunningWithAudit,
+		sendIPC:           sendIPC,
+		confirmTTY:        confirmTTYChallenge,
+		openManaged:       defaultDaemonOpen,
+		lookupEnv:         os.Getenv,
+		stdin:             os.Stdin,
+		stdout:            os.Stdout,
+		stderr:            os.Stderr,
 	}
 }
 
@@ -179,6 +181,7 @@ func failIPC(deps cliDeps, err error) int {
 func cmdInternalDaemon(ctx context.Context, args []string, deps cliDeps) int {
 	fs := newFlagSet("_daemon", deps)
 	runDirFlag := fs.String("run-dir", "", "runtime directory")
+	auditDirFlag := fs.String("audit-dir", "", "audit log base directory")
 	exitIdleFlag := fs.Duration("exit-after-idle", defaultDaemonExitAfterIdle, "daemon idle exit duration (0 disables)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
@@ -187,7 +190,7 @@ func cmdInternalDaemon(ctx context.Context, args []string, deps cliDeps) int {
 	if err != nil {
 		return failUsage(deps, err)
 	}
-	if err := serveDaemonUnix(ctx, rd, *exitIdleFlag, deps.openManaged); err != nil {
+	if err := serveDaemonUnixWithAudit(ctx, rd, *auditDirFlag, *exitIdleFlag, deps.openManaged); err != nil {
 		writeCLIError(deps.stderr, err)
 		return exitSessionBrowser
 	}
@@ -214,11 +217,28 @@ func cmdDoctor(ctx context.Context, args []string, deps cliDeps) int {
 
 func cmdMCP(ctx context.Context, args []string, deps cliDeps) int {
 	fs := newFlagSet("mcp", deps)
+	auditDir := fs.String("audit-dir", "", "audit log base directory (0700; defaults to $XDG_STATE_HOME/nbrowse/mcp-audit)")
+	defaultModeStr := fs.String("default-mode", string(safety.ModeInteractiveApproval), "default safety mode when browser_start omits mode (read-only|interactive-approval|auto-approved)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
+	mode, err := safety.ParseMode(strings.TrimSpace(*defaultModeStr))
+	if err != nil {
+		return failUsage(deps, err)
+	}
+	backend, err := mcp.NewManagedBackendWithConfig(mcp.ManagedBackendConfig{
+		AuditDir:    *auditDir,
+		DefaultMode: mode,
+	})
+	if err != nil {
+		return failUsage(deps, err)
+	}
+	defer func() { _ = backend.Close() }()
+	if mode == safety.ModeInteractiveApproval && !backend.HasHostApprover() {
+		_, _ = fmt.Fprintln(deps.stderr, "nbrowse mcp notice: running in interactive-approval mode without a host Approver; APPROVAL_REQUIRED actions remain blocked standalone unless embedded with OnSessionOpen or run with --default-mode read-only")
+	}
 	srv, err := mcp.NewServer(mcp.Config{
-		Backend: mcp.NewManagedBackend(),
+		Backend: backend,
 		Stderr:  deps.stderr,
 	})
 	if err != nil {
@@ -274,6 +294,9 @@ func cmdAudit(args []string, deps cliDeps) int {
 }
 
 func defaultAuditBaseDir(deps cliDeps) string {
+	if s := strings.TrimSpace(deps.lookupEnv("NBROWSE_AUDIT_DIR")); s != "" {
+		return filepath.Clean(s)
+	}
 	if s := strings.TrimSpace(deps.lookupEnv("XDG_STATE_HOME")); s != "" {
 		return filepath.Join(s, "nbrowse", "audit")
 	}
@@ -287,6 +310,7 @@ func defaultAuditBaseDir(deps cliDeps) string {
 func cmdStart(args []string, deps cliDeps) int {
 	fs := newFlagSet("start", deps)
 	runDir := fs.String("run-dir", "", "runtime socket directory")
+	auditDir := fs.String("audit-dir", "", "audit log base directory (daemon only)")
 	mode := fs.String("mode", string(safety.ModeInteractiveApproval), "safety mode")
 	profile := fs.String("profile", agent.ProfileEphemeral, "profile mode (ephemeral|persistent)")
 	userDataDir := fs.String("user-data-dir", "", "user data directory when profile=persistent")
@@ -301,7 +325,12 @@ func cmdStart(args []string, deps cliDeps) int {
 	if err != nil {
 		return failUsage(deps, err)
 	}
-	if err := deps.ensureDaemon(rd, *exitAfterIdle); err != nil {
+	if strings.TrimSpace(*auditDir) != "" && deps.ensureDaemonAudit != nil {
+		err = deps.ensureDaemonAudit(rd, *auditDir, *exitAfterIdle)
+	} else {
+		err = deps.ensureDaemon(rd, *exitAfterIdle)
+	}
+	if err != nil {
 		return failIPC(deps, err)
 	}
 	raw, err := deps.sendIPC(agentSockPath(rd), "start", map[string]any{
@@ -493,7 +522,7 @@ func cmdFill(args []string, deps cliDeps) int {
 	if err != nil {
 		return failUsage(deps, err)
 	}
-	val, err := readSecretFromSource(*useStdin, *fdFlag, *secretRef, deps.stdin)
+	val, err := readSecretFromSourceWithEnv(*useStdin, *fdFlag, *secretRef, deps.stdin, deps.lookupEnv)
 	if err != nil {
 		return failIPC(deps, err)
 	}
@@ -502,7 +531,7 @@ func cmdFill(args []string, deps cliDeps) int {
 		return failUsage(deps, err)
 	}
 	raw, err := deps.sendIPC(agentSockPath(rd), "fill", map[string]any{
-		"session_id": sid, "snapshot_id": *snapFlag, "ref": ref, "value": val, "approval_id": *approvalID, "intent": *intent,
+		"session_id": sid, "snapshot_id": *snapFlag, "ref": ref, "value": val, "inline_value": false, "approval_id": *approvalID, "intent": *intent,
 	})
 	if err != nil {
 		return failIPC(deps, err)
@@ -538,24 +567,37 @@ func cmdFillForm(args []string, deps cliDeps) int {
 		return failIPC(deps, err)
 	}
 	var fields []struct {
-		Ref       int    `json:"ref"`
-		Value     string `json:"value"`
-		SecretRef string `json:"secret_ref"`
+		Ref       int     `json:"ref"`
+		Value     *string `json:"value"`
+		SecretRef *string `json:"secret_ref"`
 	}
 	if err := json.Unmarshal([]byte(rawJSON), &fields); err != nil || len(fields) == 0 {
 		return failUsage(deps, errors.New("fill-form expects non-empty JSON array [{ref, value|secret_ref}]"))
 	}
-	resolved := make([]agent.FillFormField, len(fields))
+	boolPtr := func(b bool) *bool { return &b }
+	resolved := make([]ipcFillFormField, len(fields))
 	for i, f := range fields {
-		v := f.Value
-		if strings.TrimSpace(f.SecretRef) != "" {
-			sv, serr := resolveSecretRefEnv(f.SecretRef)
+		if f.Ref < 1 {
+			return failUsage(deps, fmt.Errorf("fill-form field %d: ref must be >= 1", i))
+		}
+		hasVal := f.Value != nil
+		hasRef := f.SecretRef != nil
+		if hasVal == hasRef {
+			return failUsage(deps, fmt.Errorf("fill-form field %d: exactly one of value or secret_ref must be provided", i))
+		}
+		if hasRef {
+			refName := strings.TrimSpace(*f.SecretRef)
+			if refName == "" {
+				return failUsage(deps, fmt.Errorf("fill-form field %d: secret_ref must not be empty", i))
+			}
+			sv, serr := resolveSecretRefWithEnv(refName, deps.lookupEnv)
 			if serr != nil {
 				return failIPC(deps, serr)
 			}
-			v = sv
+			resolved[i] = ipcFillFormField{Ref: f.Ref, Value: sv, InlineValue: boolPtr(false)}
+			continue
 		}
-		resolved[i] = agent.FillFormField{Ref: f.Ref, Value: v}
+		resolved[i] = ipcFillFormField{Ref: f.Ref, Value: *f.Value, InlineValue: boolPtr(true)}
 	}
 	rd, err := resolveRunDir(*runDir, deps)
 	if err != nil {
@@ -751,15 +793,22 @@ func cmdApproveOrReject(args []string, op string, deps cliDeps) int {
 	if err != nil {
 		return failIPC(deps, err)
 	}
-	var sum safety.Summary
+	var sum struct {
+		safety.Summary
+		Challenge string `json:"challenge"`
+	}
 	if err := json.Unmarshal(sumRaw, &sum); err != nil {
 		return failIPC(deps, err)
 	}
-	prompt := FormatApprovalPromptOneLine(sum.Action, sum.Origin, sum.Role, sum.Name, sum.AgentIntent, approvalID, "")
+	challenge := strings.TrimSpace(sum.Challenge)
+	if challenge == "" {
+		return failIPC(deps, safety.NewPolicyDenied("ADMIN_CHALLENGE_MISSING", "daemon did not issue an out-of-band confirmation challenge"))
+	}
+	prompt := FormatApprovalPromptOneLine(sum.Action, sum.Origin, sum.Role, sum.Name, sum.AgentIntent, approvalID, challenge)
 	if err := deps.confirmTTY(prompt); err != nil {
 		return failIPC(deps, safety.NewPolicyDenied("TTY_APPROVAL_FAILED", err.Error()))
 	}
-	raw, err := deps.sendIPC(adminSockPath(rd), op, map[string]any{"approval_id": approvalID})
+	raw, err := deps.sendIPC(adminSockPath(rd), op, map[string]any{"approval_id": approvalID, "challenge": challenge})
 	if err != nil {
 		return failIPC(deps, err)
 	}
@@ -787,7 +836,21 @@ func cmdResolveUnknown(args []string, deps cliDeps) int {
 	if err != nil {
 		return failUsage(deps, err)
 	}
-	prompt := FormatApprovalPromptOneLine("resolve_unknown_outcome", sid, "session", *resolvedBy, *note, sid, "")
+	beginRaw, err := deps.sendIPC(adminSockPath(rd), "begin_resolve_unknown", map[string]any{"session_id": sid})
+	if err != nil {
+		return failIPC(deps, err)
+	}
+	var beginResp struct {
+		Challenge string `json:"challenge"`
+	}
+	if err := json.Unmarshal(beginRaw, &beginResp); err != nil {
+		return failIPC(deps, err)
+	}
+	challenge := strings.TrimSpace(beginResp.Challenge)
+	if challenge == "" {
+		return failIPC(deps, safety.NewPolicyDenied("ADMIN_CHALLENGE_MISSING", "daemon did not issue an out-of-band confirmation challenge"))
+	}
+	prompt := FormatApprovalPromptOneLine("resolve_unknown_outcome", sid, "session", *resolvedBy, *note, sid, challenge)
 	if err := deps.confirmTTY(prompt); err != nil {
 		return failIPC(deps, safety.NewPolicyDenied("TTY_RESOLVE_FAILED", err.Error()))
 	}
@@ -795,6 +858,7 @@ func cmdResolveUnknown(args []string, deps cliDeps) int {
 		"session_id":  sid,
 		"resolved_by": *resolvedBy,
 		"note":        *note,
+		"challenge":   challenge,
 	})
 	if err != nil {
 		return failIPC(deps, err)

@@ -8,12 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/audit"
@@ -154,17 +154,19 @@ type Session struct {
 	memReader               MemoryReader
 	now                     func() time.Time
 
-	mu             sync.Mutex
-	state          State
-	deadReason     DeadReason
-	deadDetail     string
-	lastActive     time.Time
-	approvedWindow *atomic.Int32
-	cleanupErr     error
-	stopCh         chan struct{}
-	stopOnce       sync.Once
-	cleanupOnce    sync.Once
-	monWG          sync.WaitGroup
+	mu            sync.Mutex
+	state         State
+	deadReason    DeadReason
+	deadDetail    string
+	lastActive    time.Time
+	windowMu      sync.Mutex
+	windowSeq     uint64
+	activeWindows map[uint64]map[string]bool
+	cleanupErr    error
+	stopCh        chan struct{}
+	stopOnce      sync.Once
+	cleanupOnce   sync.Once
+	monWG         sync.WaitGroup
 }
 
 // Open enforces fail-closed egress verification, starts the authenticated local
@@ -390,9 +392,30 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("session: create initial page: %w", err)
 	}
-	approvedWindow := new(atomic.Int32)
-	windowFn := func(safety.PausedRequest) bool {
-		return approvedWindow.Load() > 0
+	s := &Session{
+		id:                      sid,
+		mode:                    parsedMode,
+		profileMode:             profMode,
+		profileDir:              profileDir,
+		sockDir:                 sockDir,
+		initialPage:             page,
+		proxy:                   px,
+		blocks:                  blockTracker,
+		engine:                  eng,
+		audit:                   opts.AuditLogger,
+		idleTimeout:             idleTimeout,
+		memoryLimitBytes:        memLimit,
+		memoryPollInterval:      memPoll,
+		allowUnmeasurableMemory: opts.AllowUnmeasurableMemory,
+		memReader:               memReader,
+		now:                     nowFn,
+		state:                   StateRunning,
+		lastActive:              nowFn(),
+		activeWindows:           make(map[uint64]map[string]bool),
+		stopCh:                  make(chan struct{}),
+	}
+	windowFn := func(pr safety.PausedRequest) bool {
+		return s.isOriginApproved(pr.URL)
 	}
 	guard, err = safety.NewFetchGuard(eng, safety.FetchGuardConfig{
 		SessionID:               page.SessionID(),
@@ -409,6 +432,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if err := guard.Start(ctx); err != nil {
 		return nil, fmt.Errorf("session: start fetch guard: %w", err)
 	}
+	s.guard = guard
 
 	// Step 7: Audit session start.
 	if opts.AuditLogger != nil {
@@ -423,29 +447,6 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		}
 	}
 
-	s := &Session{
-		id:                      sid,
-		mode:                    parsedMode,
-		profileMode:             profMode,
-		profileDir:              profileDir,
-		sockDir:                 sockDir,
-		initialPage:             page,
-		proxy:                   px,
-		blocks:                  blockTracker,
-		engine:                  eng,
-		guard:                   guard,
-		audit:                   opts.AuditLogger,
-		idleTimeout:             idleTimeout,
-		memoryLimitBytes:        memLimit,
-		memoryPollInterval:      memPoll,
-		allowUnmeasurableMemory: opts.AllowUnmeasurableMemory,
-		memReader:               memReader,
-		now:                     nowFn,
-		state:                   StateRunning,
-		lastActive:              nowFn(),
-		approvedWindow:          approvedWindow,
-		stopCh:                  make(chan struct{}),
-	}
 	committed = true
 	s.startMonitor()
 	return s, nil
@@ -520,6 +521,14 @@ func (s *Session) CDP() safety.CDPConn { return s.engine }
 // Audit returns the session's configured AuditLogger (may be nil).
 func (s *Session) Audit() AuditLogger { return s.audit }
 
+// PageOrigin returns the FetchGuard's currently tracked top-level origin.
+func (s *Session) PageOrigin() string {
+	if s.guard == nil {
+		return ""
+	}
+	return s.guard.PageOrigin()
+}
+
 // SetPageOrigin updates the FetchGuard's tracked top-level origin.
 func (s *Session) SetPageOrigin(rawURL string) {
 	if s.guard != nil {
@@ -527,17 +536,58 @@ func (s *Session) SetPageOrigin(rawURL string) {
 	}
 }
 
-// BeginApprovedWindow opens an approved action window so FetchGuard permits
-// side-effect requests triggered by a human-approved action. Callers must
-// invoke the returned end function once the action completes.
-func (s *Session) BeginApprovedWindow() func() {
-	if s.approvedWindow == nil {
+func normalizeOrigin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+}
+
+func (s *Session) isOriginApproved(rawURL string) bool {
+	reqOrigin := normalizeOrigin(rawURL)
+	if reqOrigin == "" {
+		return false
+	}
+	s.windowMu.Lock()
+	defer s.windowMu.Unlock()
+	for _, allowed := range s.activeWindows {
+		if allowed[reqOrigin] {
+			return true
+		}
+	}
+	return false
+}
+
+// BeginApprovedWindow opens an origin-scoped approved action window so FetchGuard
+// permits side-effect requests targeting allowedOrigins during a human-approved
+// action dispatch. Callers must invoke the returned end function immediately
+// after the action dispatch completes.
+func (s *Session) BeginApprovedWindow(allowedOrigins ...string) func() {
+	origins := make(map[string]bool, len(allowedOrigins))
+	for _, raw := range allowedOrigins {
+		if o := normalizeOrigin(raw); o != "" {
+			origins[o] = true
+		}
+	}
+	if len(origins) == 0 {
 		return func() {}
 	}
-	s.approvedWindow.Add(1)
+	s.windowMu.Lock()
+	if s.activeWindows == nil {
+		s.activeWindows = make(map[uint64]map[string]bool)
+	}
+	s.windowSeq++
+	id := s.windowSeq
+	s.activeWindows[id] = origins
+	s.windowMu.Unlock()
 	var once sync.Once
 	return func() {
-		once.Do(func() { s.approvedWindow.Add(-1) })
+		once.Do(func() {
+			s.windowMu.Lock()
+			delete(s.activeWindows, id)
+			s.windowMu.Unlock()
+		})
 	}
 }
 

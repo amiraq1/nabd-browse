@@ -240,18 +240,13 @@ func runNetnsWrapper() {
 		cmd.ExtraFiles = []*os.File{f3, f4}
 	}
 
-	// Forward termination signals to child process.
+	// Register signal notification before spawning child so early signals are buffered,
+	// but start the forwarding goroutine only after cmd.Start sets cmd.Process (F-09).
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
-	go func() {
-		<-sigCh
-		if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
-		os.Exit(1)
-	}()
 
 	if err := cmd.Start(); err != nil {
+		signal.Stop(sigCh)
 		if f3 != nil {
 			_ = f3.Close()
 		}
@@ -261,6 +256,7 @@ func runNetnsWrapper() {
 		fmt.Fprintf(os.Stderr, "netns: child start %s: %v\n", childArgs[0], err)
 		os.Exit(1)
 	}
+	forwardChildSignals(sigCh, cmd.Process, os.Exit)
 	// Close parent copies of pipe fds so pipe EOF propagates cleanly if child exits.
 	if f3 != nil {
 		_ = f3.Close()
@@ -270,6 +266,8 @@ func runNetnsWrapper() {
 	}
 
 	waitErr := cmd.Wait()
+	signal.Stop(sigCh)
+	close(sigCh)
 	if waitErr != nil {
 		if exitErr, ok := waitErr.(*exec.ExitError); ok {
 			os.Exit(exitErr.ExitCode())
@@ -277,4 +275,20 @@ func runNetnsWrapper() {
 		os.Exit(1)
 	}
 	os.Exit(0)
+}
+
+func forwardChildSignals(sigCh <-chan os.Signal, proc *os.Process, exitFn func(int)) {
+	go func() {
+		sig, ok := <-sigCh
+		if !ok {
+			return
+		}
+		_ = sig
+		if proc != nil {
+			_ = proc.Kill()
+		}
+		if exitFn != nil {
+			exitFn(1)
+		}
+	}()
 }

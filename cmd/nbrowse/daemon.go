@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +15,7 @@ import (
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/agent"
+	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
 
@@ -19,7 +23,14 @@ const (
 	defaultDaemonExitAfterIdle = 60 * time.Second
 	agentSocketName            = "agent.sock"
 	adminSocketName            = "admin.sock"
+	adminChallengeTTL          = 120 * time.Second
 )
+
+type ipcFillFormField struct {
+	Ref         int    `json:"ref"`
+	Value       string `json:"value"`
+	InlineValue *bool  `json:"inline_value,omitempty"`
+}
 
 type daemonStateFile struct {
 	SessionID   string `json:"session_id"`
@@ -28,6 +39,7 @@ type daemonStateFile struct {
 	AdminSocket string `json:"admin_socket"`
 	StartedAt   string `json:"started_at"`
 	EnginePID   int    `json:"engine_pid"`
+	ProfileDir  string `json:"profile_dir,omitempty"`
 	Mode        string `json:"mode"`
 	Profile     string `json:"profile"`
 }
@@ -39,6 +51,7 @@ type daemonSession interface {
 	TargetID() string
 	Mode() string
 	Profile() string
+	ProfileDir() string
 	EnginePid() int
 	State() string
 	Close() error
@@ -60,13 +73,14 @@ type liveDaemonSession struct {
 	m *agent.ManagedAgent
 }
 
-func (l *liveDaemonSession) SessionID() string     { return l.m.SessionID() }
-func (l *liveDaemonSession) TargetID() string      { return l.m.TargetID() }
-func (l *liveDaemonSession) Mode() string          { return string(l.m.Mode()) }
-func (l *liveDaemonSession) Profile() string       { return l.m.ProfileMode() }
-func (l *liveDaemonSession) EnginePid() int        { return l.m.EnginePid() }
-func (l *liveDaemonSession) State() string         { return l.m.State() }
-func (l *liveDaemonSession) Close() error          { return l.m.Close() }
+func (l *liveDaemonSession) SessionID() string         { return l.m.SessionID() }
+func (l *liveDaemonSession) TargetID() string          { return l.m.TargetID() }
+func (l *liveDaemonSession) Mode() string              { return string(l.m.Mode()) }
+func (l *liveDaemonSession) Profile() string           { return l.m.ProfileMode() }
+func (l *liveDaemonSession) ProfileDir() string        { return l.m.ProfileDir() }
+func (l *liveDaemonSession) EnginePid() int            { return l.m.EnginePid() }
+func (l *liveDaemonSession) State() string             { return l.m.State() }
+func (l *liveDaemonSession) Close() error              { return l.m.Close() }
 func (l *liveDaemonSession) Approver() safety.Approver { return l.m.Approver() }
 func (l *liveDaemonSession) Goto(ctx context.Context, in agent.GotoInput) (*agent.GotoResult, error) {
 	return l.m.Agent().Goto(ctx, in)
@@ -112,15 +126,30 @@ func defaultDaemonOpen(ctx context.Context, cfg agent.SessionConfig) (daemonSess
 	return &liveDaemonSession{m: m}, nil
 }
 
+type adminChallenge struct {
+	challenge string
+	expiresAt time.Time
+}
+
+// daemonCore hosts active sessions and enforces the agent.sock vs admin.sock
+// channel boundary.
+//
+// Security boundary note (F-06): agent.sock and admin.sock both run under the
+// operator's OS user (0700 runDir, 0600 sockets, SO_PEERCRED same-UID check).
+// Within this honest same-UID OS boundary, daemon-issued /dev/tty challenges
+// prevent automated or accidental agent-side self-approval over admin.sock, but
+// cannot defend against a hostile process executing under the exact same UID.
 type daemonCore struct {
 	runDir        string
 	exitAfterIdle time.Duration
 	openFn        daemonOpenFunc
+	audit         *audit.Logger
 	nowFn         func() time.Time
 
 	mu              sync.Mutex
 	sessions        map[string]daemonSession
 	approvalSession map[string]string
+	challenges      map[string]adminChallenge
 	lastZeroAt      time.Time
 	hasHadSession   bool
 }
@@ -136,8 +165,86 @@ func newDaemonCore(runDir string, exitAfterIdle time.Duration, openFn daemonOpen
 		nowFn:           time.Now,
 		sessions:        make(map[string]daemonSession),
 		approvalSession: make(map[string]string),
+		challenges:      make(map[string]adminChallenge),
 		lastZeroAt:      time.Now(),
 	}
+}
+
+func resolveDaemonAuditBaseDir(explicit string) string {
+	if s := strings.TrimSpace(explicit); s != "" {
+		return filepath.Clean(s)
+	}
+	if s := strings.TrimSpace(os.Getenv("NBROWSE_AUDIT_DIR")); s != "" {
+		return filepath.Clean(s)
+	}
+	if s := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); s != "" {
+		return filepath.Join(s, "nbrowse", "audit")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return filepath.Join(os.TempDir(), "nbrowse-audit")
+	}
+	return filepath.Join(home, ".local", "state", "nbrowse", "audit")
+}
+
+func openDaemonAuditLogger(explicitDir string) (*audit.Logger, error) {
+	baseDir := resolveDaemonAuditBaseDir(explicitDir)
+	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+		return nil, fmt.Errorf("create audit directory: %w", err)
+	}
+	keysPath := filepath.Join(baseDir, "keys.json")
+	keys, err := audit.LoadOrCreateKeys(keysPath)
+	if err != nil {
+		return nil, fmt.Errorf("load audit keys: %w", err)
+	}
+	return audit.Open(audit.Config{
+		Dir:            filepath.Join(baseDir, "logs"),
+		CheckpointPath: filepath.Join(baseDir, "checkpoint.json"),
+		KeysPath:       keysPath,
+		Keys:           keys,
+	})
+}
+
+func (d *daemonCore) issueAdminChallenge(kind, targetID string, expiresAt time.Time) (string, error) {
+	var raw [4]byte
+	if _, err := rand.Read(raw[:]); err != nil {
+		return "", fmt.Errorf("generate admin challenge: %w", err)
+	}
+	ch := strings.ToUpper(hex.EncodeToString(raw[:]))
+	now := d.nowFn()
+	maxExp := now.Add(adminChallengeTTL)
+	if expiresAt.IsZero() || expiresAt.After(maxExp) {
+		expiresAt = maxExp
+	}
+	d.mu.Lock()
+	for k, v := range d.challenges {
+		if !now.Before(v.expiresAt) {
+			delete(d.challenges, k)
+		}
+	}
+	d.challenges[kind+":"+targetID] = adminChallenge{challenge: ch, expiresAt: expiresAt}
+	d.mu.Unlock()
+	return ch, nil
+}
+
+func (d *daemonCore) verifyAdminChallenge(kind, targetID, provided string) error {
+	key := kind + ":" + targetID
+	now := d.nowFn()
+	d.mu.Lock()
+	rec, ok := d.challenges[key]
+	// Single-attempt/single-use: invalidate immediately regardless of match so
+	// challenges cannot be brute-forced over admin.sock.
+	delete(d.challenges, key)
+	d.mu.Unlock()
+
+	trimmed := strings.TrimSpace(provided)
+	if !ok || trimmed == "" || !now.Before(rec.expiresAt) {
+		return safety.NewPolicyDenied("ADMIN_CHALLENGE_INVALID", "valid daemon-issued /dev/tty challenge is required")
+	}
+	if subtle.ConstantTimeCompare([]byte(trimmed), []byte(rec.challenge)) != 1 {
+		return safety.NewPolicyDenied("ADMIN_CHALLENGE_INVALID", "admin challenge mismatch")
+	}
+	return nil
 }
 
 func (d *daemonCore) shouldExitIdle() bool {
@@ -183,6 +290,7 @@ func (d *daemonCore) writeStateFile(sess daemonSession) {
 		AdminSocket: filepath.Join(d.runDir, adminSocketName),
 		StartedAt:   d.nowFn().UTC().Format(time.RFC3339),
 		EnginePID:   sess.EnginePid(),
+		ProfileDir:  sess.ProfileDir(),
 		Mode:        sess.Mode(),
 		Profile:     sess.Profile(),
 	}
@@ -199,9 +307,15 @@ func (d *daemonCore) closeAll() {
 	}
 	d.sessions = make(map[string]daemonSession)
 	d.approvalSession = make(map[string]string)
+	d.challenges = make(map[string]adminChallenge)
+	aud := d.audit
+	d.audit = nil
 	d.mu.Unlock()
 	for _, s := range sesses {
 		_ = s.Close()
+	}
+	if aud != nil {
+		_ = aud.Close()
 	}
 }
 
@@ -239,7 +353,7 @@ func (d *daemonCore) trackApprovalErr(sid string, err error) {
 // handleAgent strictly rejects admin-only human operations (approve, reject, resolve_unknown).
 func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcResponse {
 	switch req.Op {
-	case "approve", "reject", "resolve_unknown", "inspect_approval", "shutdown":
+	case "approve", "reject", "resolve_unknown", "inspect_approval", "begin_resolve_unknown", "shutdown":
 		return ipcResponse{
 			OK: false,
 			Error: safety.NewPolicyDenied(
@@ -281,6 +395,9 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 		if prof == "" {
 			prof = agent.ProfileEphemeral
 		}
+		d.mu.Lock()
+		aud := d.audit
+		d.mu.Unlock()
 		sess, err := d.openFn(ctx, agent.SessionConfig{
 			Mode:        mode,
 			ProfileMode: prof,
@@ -288,6 +405,7 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 			IdleTimeout: idleDur,
 			ExecPath:    in.ExecPath,
 			NoSandbox:   in.NoSandbox,
+			AuditLogger: aud,
 		})
 		if err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
@@ -414,12 +532,13 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 
 	case "fill":
 		var in struct {
-			SessionID  string `json:"session_id"`
-			SnapshotID string `json:"snapshot_id"`
-			Ref        int    `json:"ref"`
-			Value      string `json:"value"`
-			ApprovalID string `json:"approval_id"`
-			Intent     string `json:"intent"`
+			SessionID   string `json:"session_id"`
+			SnapshotID  string `json:"snapshot_id"`
+			Ref         int    `json:"ref"`
+			Value       string `json:"value"`
+			InlineValue *bool  `json:"inline_value"`
+			ApprovalID  string `json:"approval_id"`
+			Intent      string `json:"intent"`
 		}
 		if err := json.Unmarshal(req.Payload, &in); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
@@ -428,8 +547,17 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 		if err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
+		inlineVal := true
+		if in.InlineValue != nil {
+			inlineVal = *in.InlineValue
+		}
 		res, ferr := sess.Fill(ctx, agent.FillInput{
-			SnapshotID: in.SnapshotID, Ref: in.Ref, Value: in.Value, ApprovalID: in.ApprovalID, Intent: in.Intent,
+			SnapshotID:  in.SnapshotID,
+			Ref:         in.Ref,
+			Value:       in.Value,
+			InlineValue: inlineVal,
+			ApprovalID:  in.ApprovalID,
+			Intent:      in.Intent,
 		})
 		if ferr != nil {
 			d.trackApprovalErr(in.SessionID, ferr)
@@ -440,11 +568,11 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 
 	case "fill-form":
 		var in struct {
-			SessionID  string                `json:"session_id"`
-			SnapshotID string                `json:"snapshot_id"`
-			Fields     []agent.FillFormField `json:"fields"`
-			ApprovalID string                `json:"approval_id"`
-			Intent     string                `json:"intent"`
+			SessionID  string             `json:"session_id"`
+			SnapshotID string             `json:"snapshot_id"`
+			Fields     []ipcFillFormField `json:"fields"`
+			ApprovalID string             `json:"approval_id"`
+			Intent     string             `json:"intent"`
 		}
 		if err := json.Unmarshal(req.Payload, &in); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
@@ -453,8 +581,20 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 		if err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
+		fields := make([]agent.FillFormField, len(in.Fields))
+		for i, f := range in.Fields {
+			inlineVal := true
+			if f.InlineValue != nil {
+				inlineVal = *f.InlineValue
+			}
+			fields[i] = agent.FillFormField{
+				Ref:         f.Ref,
+				Value:       f.Value,
+				InlineValue: inlineVal,
+			}
+		}
 		res, ferr := sess.FillForm(ctx, agent.FillFormInput{
-			SnapshotID: in.SnapshotID, Fields: in.Fields, ApprovalID: in.ApprovalID, Intent: in.Intent,
+			SnapshotID: in.SnapshotID, Fields: fields, ApprovalID: in.ApprovalID, Intent: in.Intent,
 		})
 		if ferr != nil {
 			d.trackApprovalErr(in.SessionID, ferr)
@@ -585,12 +725,41 @@ func (d *daemonCore) handleAdmin(_ context.Context, req ipcRequest) ipcResponse 
 		if !found {
 			return ipcResponse{OK: false, Error: toSafetyError(errors.New("unknown approval_id"))}
 		}
-		data, _ := json.Marshal(sum)
+		ch, err := d.issueAdminChallenge("approval", in.ApprovalID, sum.ExpiresAt)
+		if err != nil {
+			return ipcResponse{OK: false, Error: toSafetyError(err)}
+		}
+		raw, _ := json.Marshal(sum)
+		m := make(map[string]any)
+		_ = json.Unmarshal(raw, &m)
+		m["challenge"] = ch
+		data, _ := json.Marshal(m)
+		return ipcResponse{OK: true, Data: data}
+
+	case "begin_resolve_unknown":
+		var in struct {
+			SessionID string `json:"session_id"`
+		}
+		if err := json.Unmarshal(req.Payload, &in); err != nil {
+			return ipcResponse{OK: false, Error: toSafetyError(err)}
+		}
+		if _, err := d.getSession(in.SessionID); err != nil {
+			return ipcResponse{OK: false, Error: toSafetyError(err)}
+		}
+		ch, err := d.issueAdminChallenge("resolve_unknown", in.SessionID, time.Time{})
+		if err != nil {
+			return ipcResponse{OK: false, Error: toSafetyError(err)}
+		}
+		data, _ := json.Marshal(map[string]any{
+			"session_id": in.SessionID,
+			"challenge":  ch,
+		})
 		return ipcResponse{OK: true, Data: data}
 
 	case "approve":
 		var in struct {
 			ApprovalID string `json:"approval_id"`
+			Challenge  string `json:"challenge"`
 		}
 		if err := json.Unmarshal(req.Payload, &in); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
@@ -598,6 +767,9 @@ func (d *daemonCore) handleAdmin(_ context.Context, req ipcRequest) ipcResponse 
 		sess, ok := d.findApproverSession(in.ApprovalID)
 		if !ok || sess.Approver() == nil {
 			return ipcResponse{OK: false, Error: toSafetyError(errors.New("unknown approval_id"))}
+		}
+		if err := d.verifyAdminChallenge("approval", in.ApprovalID, in.Challenge); err != nil {
+			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
 		if err := sess.Approver().Approve(in.ApprovalID); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
@@ -608,6 +780,7 @@ func (d *daemonCore) handleAdmin(_ context.Context, req ipcRequest) ipcResponse 
 	case "reject":
 		var in struct {
 			ApprovalID string `json:"approval_id"`
+			Challenge  string `json:"challenge"`
 		}
 		if err := json.Unmarshal(req.Payload, &in); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
@@ -615,6 +788,9 @@ func (d *daemonCore) handleAdmin(_ context.Context, req ipcRequest) ipcResponse 
 		sess, ok := d.findApproverSession(in.ApprovalID)
 		if !ok || sess.Approver() == nil {
 			return ipcResponse{OK: false, Error: toSafetyError(errors.New("unknown approval_id"))}
+		}
+		if err := d.verifyAdminChallenge("approval", in.ApprovalID, in.Challenge); err != nil {
+			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
 		if err := sess.Approver().Reject(in.ApprovalID); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
@@ -627,12 +803,16 @@ func (d *daemonCore) handleAdmin(_ context.Context, req ipcRequest) ipcResponse 
 			SessionID  string `json:"session_id"`
 			ResolvedBy string `json:"resolved_by"`
 			Note       string `json:"note"`
+			Challenge  string `json:"challenge"`
 		}
 		if err := json.Unmarshal(req.Payload, &in); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
 		sess, err := d.getSession(in.SessionID)
 		if err != nil {
+			return ipcResponse{OK: false, Error: toSafetyError(err)}
+		}
+		if err := d.verifyAdminChallenge("resolve_unknown", in.SessionID, in.Challenge); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
 		if err := sess.ResolveUnknownOutcome(agent.UnknownResolution{

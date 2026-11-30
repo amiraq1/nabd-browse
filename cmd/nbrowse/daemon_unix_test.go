@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/agent"
+	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
 
@@ -24,6 +26,7 @@ type unixFakeSession struct {
 	tid        string
 	mode       safety.Mode
 	profile    string
+	profileDir string
 	store      *safety.ApprovalStore
 	ledger     *agent.OutcomeLedger
 	mu         sync.Mutex
@@ -35,11 +38,12 @@ type unixFakeSession struct {
 	failNext   bool
 }
 
-func (f *unixFakeSession) SessionID() string { return f.id }
-func (f *unixFakeSession) TargetID() string  { return f.tid }
-func (f *unixFakeSession) Mode() string      { return string(f.mode) }
-func (f *unixFakeSession) Profile() string   { return f.profile }
-func (f *unixFakeSession) EnginePid() int    { return 0 }
+func (f *unixFakeSession) SessionID() string  { return f.id }
+func (f *unixFakeSession) TargetID() string   { return f.tid }
+func (f *unixFakeSession) Mode() string       { return string(f.mode) }
+func (f *unixFakeSession) Profile() string    { return f.profile }
+func (f *unixFakeSession) ProfileDir() string { return f.profileDir }
+func (f *unixFakeSession) EnginePid() int     { return 0 }
 func (f *unixFakeSession) Approver() safety.Approver {
 	return f.store.Approver()
 }
@@ -115,7 +119,7 @@ func (f *unixFakeSession) Click(_ context.Context, in agent.ActionInput) (*agent
 		return nil, safety.NewError(safety.ErrCodeStaleRef, "STALE_REF", "stale ref", "snapshot", true, nil)
 	}
 	if in.Ref == 1 {
-		fp := agent.ComputeFingerprint("button", "Pay now", "main", "button", "", pageURL, "")
+		fp := agent.ComputeFingerprint("button", "Pay now", "main", "button", "", "", pageURL, "", false)
 		tuple := safety.Tuple{SessionID: f.id, TargetID: f.tid, SnapshotID: in.SnapshotID, Action: safety.ActionClick, Ref: in.Ref, Fingerprint: fp, URL: pageURL}
 		if in.ApprovalID == "" {
 			_, sErr := f.store.Gate().Request(tuple, safety.Summary{Action: safety.ActionClick, Origin: pageURL, Role: "button", Name: "Pay now", AgentIntent: in.Intent})
@@ -159,6 +163,7 @@ func (f *unixFakeSession) ResolveUnknownOutcome(res agent.UnknownResolution) err
 }
 
 func TestUnixDaemonDualSocketPermissionsAndEndToEndFlow(t *testing.T) {
+	t.Setenv("NBROWSE_AUDIT_DIR", filepath.Join(t.TempDir(), "audit"))
 	runDir := filepath.Join(t.TempDir(), "run")
 	if err := os.MkdirAll(runDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -221,7 +226,7 @@ func TestUnixDaemonDualSocketPermissionsAndEndToEndFlow(t *testing.T) {
 	}
 
 	// Security guarantee: agent.sock MUST reject approve/reject/resolve_unknown.
-	for _, forbidden := range []string{"approve", "reject", "resolve_unknown", "inspect_approval"} {
+	for _, forbidden := range []string{"approve", "reject", "resolve_unknown", "inspect_approval", "begin_resolve_unknown"} {
 		if _, err := sendIPC(agentSock, forbidden, map[string]any{"approval_id": "apr_x"}); err == nil {
 			t.Fatalf("agent.sock must reject %s", forbidden)
 		}
@@ -321,5 +326,157 @@ func TestUnixDaemonDualSocketPermissionsAndEndToEndFlow(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("daemon did not exit after --exit-after-idle")
+	}
+}
+
+func TestF04F06F11DaemonAuditChallengesEngineMatchAndConnDeadlines(t *testing.T) {
+	auditDir := filepath.Join(t.TempDir(), "daemon-audit")
+	t.Setenv("NBROWSE_AUDIT_DIR", auditDir)
+	runDir := filepath.Join(t.TempDir(), "run")
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var fake *unixFakeSession
+	openFn := func(_ context.Context, cfg agent.SessionConfig) (daemonSession, error) {
+		if cfg.AuditLogger == nil {
+			t.Fatal("daemon did not wire AuditLogger into SessionConfig (F-04)")
+		}
+		_, _ = cfg.AuditLogger.Append(audit.Entry{
+			SessionID: "s_f06",
+			Action:    "start",
+			Decision:  audit.DecisionAllow,
+			Outcome:   audit.OutcomeConfirmed,
+		})
+		fake = &unixFakeSession{
+			id:         "s_f06",
+			tid:        "t_f06",
+			mode:       cfg.Mode,
+			profile:    cfg.ProfileMode,
+			profileDir: "/tmp/nabd-profile-f06",
+			store:      safety.NewApprovalStore(safety.ApprovalConfig{}),
+			ledger:     agent.NewOutcomeLedger(nil),
+			state:      "running",
+			url:        "https://example.com/",
+		}
+		return fake, nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srvErrCh := make(chan error, 1)
+	go func() {
+		srvErrCh <- serveDaemonUnixWithAudit(ctx, runDir, auditDir, 0, openFn)
+	}()
+
+	agentSock := filepath.Join(runDir, agentSocketName)
+	adminSock := filepath.Join(runDir, adminSocketName)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := sendIPC(adminSock, "ping", nil); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	// Start session and trigger APPROVAL_REQUIRED.
+	if _, err := sendIPC(agentSock, "start", map[string]any{}); err != nil {
+		t.Fatal(err)
+	}
+	snapRaw, err := sendIPC(agentSock, "snapshot", map[string]any{"session_id": "s_f06"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap agent.Snapshot
+	_ = json.Unmarshal(snapRaw, &snap)
+
+	_, clkErr := sendIPC(agentSock, "click", map[string]any{"session_id": "s_f06", "snapshot_id": snap.SnapshotID, "ref": 1})
+	var se *safety.SafetyError
+	if !errors.As(clkErr, &se) || se.Code != safety.ErrCodeApprovalRequired {
+		t.Fatalf("expected APPROVAL_REQUIRED, got %v", clkErr)
+	}
+	apID := se.Details["approval_id"].(string)
+
+	// F-06: direct approve over admin.sock WITHOUT inspect_approval challenge MUST fail.
+	if _, err := sendIPC(adminSock, "approve", map[string]any{"approval_id": apID, "challenge": ""}); err == nil {
+		t.Fatal("approve without daemon challenge succeeded")
+	}
+
+	// Inspect issues a daemon challenge; submitting wrong challenge fails AND consumes attempt.
+	sumRaw, err := sendIPC(adminSock, "inspect_approval", map[string]any{"approval_id": apID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var insp struct {
+		Challenge string `json:"challenge"`
+	}
+	_ = json.Unmarshal(sumRaw, &insp)
+	if strings.TrimSpace(insp.Challenge) == "" {
+		t.Fatal("inspect_approval did not return daemon challenge")
+	}
+	if _, err := sendIPC(adminSock, "approve", map[string]any{"approval_id": apID, "challenge": "WRONGC0D"}); err == nil {
+		t.Fatal("wrong admin challenge must fail")
+	}
+	// Original challenge was invalidated by the failed attempt (single-attempt).
+	if _, err := sendIPC(adminSock, "approve", map[string]any{"approval_id": apID, "challenge": insp.Challenge}); err == nil {
+		t.Fatal("burned challenge after failed attempt must not succeed")
+	}
+
+	// Re-inspect issues a fresh valid challenge that succeeds once, then cannot be replayed.
+	sumRaw2, err := sendIPC(adminSock, "inspect_approval", map[string]any{"approval_id": apID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = json.Unmarshal(sumRaw2, &insp)
+	if _, err := sendIPC(adminSock, "approve", map[string]any{"approval_id": apID, "challenge": insp.Challenge}); err != nil {
+		t.Fatalf("approve with fresh daemon challenge failed: %v", err)
+	}
+	if _, err := sendIPC(adminSock, "approve", map[string]any{"approval_id": apID, "challenge": insp.Challenge}); err == nil {
+		t.Fatal("replayed daemon challenge must fail")
+	}
+
+	// confirmTTYChallenge must fail closed if promptLine has no daemon-issued challenge.
+	if err := confirmTTYChallenge(`APPROVAL id="apr_1" action="click"`); err == nil {
+		t.Fatal("confirmTTYChallenge must reject prompt without daemon challenge")
+	}
+
+	// F-11: matchesManagedEngineCmdline enforces exact --remote-debugging-pipe + profileDir.
+	goodCmd := []byte("/usr/bin/chromium\x00--headless=new\x00--remote-debugging-pipe\x00--user-data-dir=/tmp/nabd-profile-f06\x00")
+	if !matchesManagedEngineCmdline(goodCmd, "/tmp/nabd-profile-f06") {
+		t.Fatal("expected exact managed engine cmdline match")
+	}
+	wrongProfile := []byte("/usr/bin/chromium\x00--remote-debugging-pipe\x00--user-data-dir=/tmp/other-profile\x00")
+	if matchesManagedEngineCmdline(wrongProfile, "/tmp/nabd-profile-f06") {
+		t.Fatal("must not match mismatched profileDir")
+	}
+	proxyOnly := []byte("/usr/bin/chrome\x00--proxy-server=http://127.0.0.1:8080\x00")
+	if matchesManagedEngineCmdline(proxyOnly, "/tmp/nabd-profile-f06") {
+		t.Fatal("must not match process only having --proxy-server=")
+	}
+
+	// F-11: half-open idle connection on agent.sock does not stall daemon shutdown.
+	idleConn, err := net.Dial("unix", agentSock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer idleConn.Close()
+	cancel()
+	select {
+	case err := <-srvErrCh:
+		if err != nil {
+			t.Fatalf("daemon exited with error: %v", err)
+		}
+	case <-time.After(7 * time.Second):
+		t.Fatal("half-open connection stalled daemon shutdown")
+	}
+
+	// F-04: verify flushed HMAC audit chain written by daemon.
+	keys, err := audit.LoadKeys(filepath.Join(auditDir, "keys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := audit.Verify(filepath.Join(auditDir, "logs"), filepath.Join(auditDir, "checkpoint.json"), keys)
+	if err != nil || !res.CheckpointMatched || res.Records < 1 {
+		t.Fatalf("daemon audit verify failed: %+v err=%v", res, err)
 	}
 }

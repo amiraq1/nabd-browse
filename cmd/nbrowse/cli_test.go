@@ -242,3 +242,87 @@ func TestCLIDoesNotImportCDPSessionOrChromedp(t *testing.T) {
 		}
 	}
 }
+
+func TestF03AndF04CLIFillFormSecretMCPAndAudit(t *testing.T) {
+	var sentOps []string
+	var sentPayloads []map[string]any
+	mkDeps := func(env map[string]string, stdin string) (cliDeps, *bytes.Buffer, *bytes.Buffer) {
+		var out, errBuf bytes.Buffer
+		return cliDeps{
+			runDirFn:     func() (string, error) { return t.TempDir(), nil },
+			ensureDaemon: func(string, time.Duration) error { return nil },
+			sendIPC: func(sock, op string, payload any) (json.RawMessage, error) {
+				sentOps = append(sentOps, op)
+				b, _ := json.Marshal(payload)
+				var m map[string]any
+				_ = json.Unmarshal(b, &m)
+				sentPayloads = append(sentPayloads, m)
+				return json.RawMessage(`{"ok":true}`), nil
+			},
+			lookupEnv: func(k string) string { return env[k] },
+			stdin:     strings.NewReader(stdin),
+			stdout:    &out,
+			stderr:    &errBuf,
+		}, &out, &errBuf
+	}
+
+	// fill --secret-ref resolves env secret and marks inline_value=false.
+	d, _, errBuf := mkDeps(map[string]string{"NBROWSE_SESSION": "s_1", "NBROWSE_SECRET_USER_PASS": "hunter2!"}, "")
+	if code := runCLI(context.Background(), []string{"fill", "--snapshot", "snap_1", "--secret-ref", "user.pass", "2"}, d); code != 0 {
+		t.Fatalf("fill --secret-ref exit=%d (%s)", code, errBuf.String())
+	}
+	if sentPayloads[0]["value"] != "hunter2!" || sentPayloads[0]["inline_value"] != false {
+		t.Fatalf("fill --secret-ref payload = %+v", sentPayloads[0])
+	}
+
+	// fill-form rejects ref < 1, both value+secret_ref, and empty secret_ref.
+	for i, badJSON := range []string{
+		`[{"ref":0,"value":"x"}]`,
+		`[{"ref":1,"value":"x","secret_ref":"otp"}]`,
+		`[{"ref":1,"secret_ref":" "}]`,
+	} {
+		sentPayloads = nil
+		d, _, _ = mkDeps(map[string]string{"NBROWSE_SESSION": "s_1"}, badJSON)
+		if code := runCLI(context.Background(), []string{"fill-form", "--snapshot", "snap_1", "--stdin"}, d); code != 1 {
+			t.Fatalf("fill-form invalid case %d exit=%d, want 1", i, code)
+		}
+		if len(sentPayloads) != 0 {
+			t.Fatalf("invalid fill-form case %d sent IPC: %+v", i, sentPayloads)
+		}
+	}
+
+	// fill-form preserves literal value (inline_value=true) AND resolves secret_ref (inline_value=false).
+	sentPayloads = nil
+	formJSON := `[{"ref":1,"value":"Alice"},{"ref":2,"secret_ref":"otp-code"}]`
+	d, _, errBuf = mkDeps(map[string]string{"NBROWSE_SESSION": "s_1", "NBROWSE_SECRET_OTP_CODE": "445566"}, formJSON)
+	if code := runCLI(context.Background(), []string{"fill-form", "--snapshot", "snap_1", "--stdin"}, d); code != 0 {
+		t.Fatalf("fill-form exit=%d (%s)", code, errBuf.String())
+	}
+	fields := sentPayloads[0]["fields"].([]any)
+	f0 := fields[0].(map[string]any)
+	f1 := fields[1].(map[string]any)
+	if f0["value"] != "Alice" || f0["inline_value"] != true {
+		t.Fatalf("field 0 = %+v, want value=Alice inline_value=true", f0)
+	}
+	if f1["value"] != "445566" || f1["inline_value"] != false {
+		t.Fatalf("field 1 = %+v, want value=445566 inline_value=false", f1)
+	}
+
+	// nbrowse mcp prints standalone Approver notice in interactive-approval and honors --audit-dir & --default-mode read-only.
+	auditDir := filepath.Join(t.TempDir(), "cli-mcp-audit")
+	var mcpOut, mcpErr bytes.Buffer
+	dMCP := cliDeps{
+		stdin:  strings.NewReader(""),
+		stdout: &mcpOut,
+		stderr: &mcpErr,
+	}
+	if code := runCLI(context.Background(), []string{"mcp", "--audit-dir", auditDir}, dMCP); code != 0 {
+		t.Fatalf("nbrowse mcp exit=%d (%s)", code, mcpErr.String())
+	}
+	if !strings.Contains(mcpErr.String(), "without a host Approver") {
+		t.Fatalf("expected standalone approver notice on stderr, got %q", mcpErr.String())
+	}
+	if _, err := os.Stat(filepath.Join(auditDir, "keys.json")); err != nil {
+		t.Fatalf("mcp audit keys missing: %v", err)
+	}
+}

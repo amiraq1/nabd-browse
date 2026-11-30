@@ -277,10 +277,31 @@ func TestLiveE2E(t *testing.T) {
 		}
 		// Snapshot sanitization strips U+202E even if inserted into a field value.
 		for _, node := range ffRes.Snapshot.Nodes {
+			if node.Role == "textbox" && strings.Contains(node.Name, "الاسم الكامل") {
+				if strings.Contains(node.Value, "محمد") {
+					t.Errorf("FillForm concatenated instead of clearing prior input value: %q", node.Value)
+				}
+			}
 			if strings.Contains(node.Value, "\u202e") {
 				t.Errorf("node %d leaked U+202E in Value after FillForm: %q", node.Ref, node.Value)
 			}
 		}
+
+		// Same-document #fragment navigation must return rapidly without waiting 30s for loadEventFired (F-08).
+		fragStart := time.Now()
+		fragRes, fragErr := sess.Goto(ctx, "http://e2e.test/rtl-arabic.html#step2")
+		if fragErr != nil {
+			t.Fatalf("fragment Goto failed: %v", fragErr)
+		}
+		if time.Since(fragStart) > 5*time.Second || fragRes.URL == "" {
+			t.Fatalf("fragment Goto took %v (res=%+v)", time.Since(fragStart), fragRes)
+		}
+		// Navigate back to base rtl-arabic.html cleanly or ensure FillForm snapshot refs on same page remain accessible:
+		ffSnap2, err := sess.Snapshot(ctx)
+		if err != nil {
+			t.Fatalf("Snapshot after fragment Goto failed: %v", err)
+		}
+		ffRes.Snapshot = ffSnap2
 
 		// Verify snap2 refs became stale once FillForm captured ffRes.Snapshot.
 		secretPassword := "SuperSecret123!@#"

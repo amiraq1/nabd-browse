@@ -25,21 +25,21 @@ type fakePage struct {
 	sessionID string
 }
 
-func (p fakePage) TargetID() string               { return p.targetID }
-func (p fakePage) SessionID() string              { return p.sessionID }
+func (p fakePage) TargetID() string                       { return p.targetID }
+func (p fakePage) SessionID() string                      { return p.sessionID }
 func (p fakePage) Navigate(context.Context, string) error { return nil }
 
 type fakeEngine struct {
-	mu       sync.Mutex
-	pid      int
-	exited   chan struct{}
-	exitOnce sync.Once
-	exitErr  error
-	closed   atomic.Bool
-	closeErr error
+	mu         sync.Mutex
+	pid        int
+	exited     chan struct{}
+	exitOnce   sync.Once
+	exitErr    error
+	closed     atomic.Bool
+	closeErr   error
 	newPageErr error
 	failEnable bool
-	subs     map[string]chan cdp.Event
+	subs       map[string]chan cdp.Event
 }
 
 func newFakeEngine() *fakeEngine {
@@ -629,5 +629,89 @@ func TestConcurrentTouchCheckAliveAndCloseAndCleanupErrors(t *testing.T) {
 	}
 	if err := s.CheckAlive(); err == nil {
 		t.Error("CheckAlive after Close must fail with SESSION_DEAD")
+	}
+}
+
+func TestF05OpenCtxCancelKeepsFetchGuardAliveAndScopedWindowBlocksCrossOrigin(t *testing.T) {
+	eng := newFakeEngine()
+	failCh := make(chan string, 8)
+	contCh := make(chan string, 8)
+	capEng := &capturingEngine{
+		fakeEngine: eng,
+		onCall: func(method string, params any) {
+			b, _ := json.Marshal(params)
+			var m map[string]any
+			_ = json.Unmarshal(b, &m)
+			rid, _ := m["requestId"].(string)
+			switch method {
+			case "Fetch.failRequest":
+				failCh <- rid
+			case "Fetch.continueRequest":
+				contCh <- rid
+			}
+		},
+	}
+	px := &fakeProxy{addr: "127.0.0.1:42099"}
+	openCtx, cancelOpen := context.WithCancel(context.Background())
+	s, err := Open(openCtx, Options{
+		Mode:         safety.ModeInteractiveApproval,
+		EgressCheck:  allowEgress,
+		StartProxy:   func(proxy.Config) (ProxyInstance, error) { return px, nil },
+		Launcher:     func(context.Context, cdp.Options) (Engine, error) { return capEng, nil },
+		MemoryReader: okMemReader(100),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	// Cancel Open's ctx after session startup completes; FetchGuard loop must stay live.
+	cancelOpen()
+	s.SetPageOrigin("https://app.example/checkout")
+
+	emitPause := func(id, method, rawURL string) {
+		eng.mu.Lock()
+		ch := eng.subs["Fetch.requestPaused"]
+		eng.mu.Unlock()
+		payload, _ := json.Marshal(map[string]any{
+			"requestId": id,
+			"request":   map[string]any{"url": rawURL, "method": method},
+		})
+		ch <- cdp.Event{Method: "Fetch.requestPaused", SessionID: "cs_1", Params: payload}
+	}
+
+	// Open approved window strictly for https://app.example.
+	endWindow := s.BeginApprovedWindow("https://app.example")
+	emitPause("r_same_ok", "POST", "https://app.example/submit")
+	select {
+	case got := <-contCh:
+		if got != "r_same_ok" {
+			t.Fatalf("continued = %q, want r_same_ok", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for scoped window Fetch.continueRequest")
+	}
+
+	// While window for app.example is open, third-origin POST must STILL be blocked.
+	emitPause("r_other_blocked", "POST", "https://evil.example/exfil")
+	select {
+	case got := <-failCh:
+		if got != "r_other_blocked" {
+			t.Fatalf("failed = %q, want r_other_blocked", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for third-origin Fetch.failRequest")
+	}
+
+	// Immediately after closing the approved window (before waitDOMQuiet), same-origin POST is blocked again.
+	endWindow()
+	emitPause("r_after_end_blocked", "POST", "https://app.example/submit")
+	select {
+	case got := <-failCh:
+		if got != "r_after_end_blocked" {
+			t.Fatalf("failed = %q, want r_after_end_blocked", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for post-window Fetch.failRequest")
 	}
 }

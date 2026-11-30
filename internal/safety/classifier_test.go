@@ -150,3 +150,38 @@ func TestClassifyBenignAllowAndCustomPolicyOnlyTightens(t *testing.T) {
 		t.Fatalf("custom sensitive origin must escalate screenshot: %+v %v", res, err)
 	}
 }
+
+func TestF02ClassifierCfAndArabicPresentationForms(t *testing.T) {
+	cases := []struct {
+		name string
+		in   ActionInput
+	}{
+		{"Arabic ZWNJ evasion", ActionInput{Mode: ModeInteractiveApproval, Action: ActionClick, Name: "إت\u200cمام الد\u200cفع"}},
+		{"ASCII ZWNJ evasion", ActionInput{Mode: ModeInteractiveApproval, Action: ActionClick, Name: "p\u200cay"}},
+		{"ASCII ZWSP/RLO/BOM/LRI/soft-hyphen evasion", ActionInput{Mode: ModeInteractiveApproval, Action: ActionClick, Name: "\uFEFFch\u200be\u200dc\u202ek\u2066o\u2069u\u00adt"}},
+		{"Arabic Presentation Forms-B payment", ActionInput{Mode: ModeInteractiveApproval, Action: ActionClick, Name: "\uFE87\uFE97\uFEE4\uFE8E\uFEE1 \uFE8D\uFEDF\uFEAA\uFED3\uFECA"}},
+		{"Arabic Presentation Forms-B with diacritic form", ActionInput{Mode: ModeInteractiveApproval, Action: ActionClick, Name: "\uFEAA\uFE76\uFED3\uFECA"}},
+		{"Arabic Presentation Forms-A ligature + Persian letters", ActionInput{Mode: ModeInteractiveApproval, Action: ActionClick, Name: "\uFC0C\uFEED\uFBFE\uFEDF"}},
+		{"Arabic Presentation Forms-A alef wasla checkout", ActionInput{Mode: ModeInteractiveApproval, Action: ActionClick, Name: "\uFB50\uFE97\uFEE4\uFE8E\uFEE1 \uFE8D\uFEDF\uFEC3\uFEDF\uFE90"}},
+		{"Screenshot title with ZWNJ evasion", ActionInput{Mode: ModeInteractiveApproval, Action: ActionScreenshot, PageTitle: "تس\u200cجيل الدخ\u200cول"}},
+		{"ReadOnly screenshot title with ZWNJ evasion", ActionInput{Mode: ModeReadOnly, Action: ActionScreenshot, PageTitle: "p\u200cay\u200cment"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := Classify(tc.in)
+			if tc.in.Mode == ModeReadOnly {
+				if res.Level != DecisionDeny || err == nil || err.Code != ErrCodePolicyDenied {
+					t.Fatalf("got res=%+v err=%v, want Deny/POLICY_DENIED", res, err)
+				}
+				return
+			}
+			if res.Level != DecisionApprove || err == nil || err.Code != ErrCodeApprovalRequired {
+				t.Fatalf("got res=%+v err=%v, want Approve/APPROVAL_REQUIRED", res, err)
+			}
+		})
+	}
+	// Verify Lam-Alef ligatures in Arabic Presentation Forms-B decompose cleanly.
+	if got := normalizeText("\uFEFB\uFE97\uFEB2\uFEA9\uFEF1\uFEA9"); got != "لاتسديد" {
+		t.Fatalf("normalizeText Lam-Alef = %q, want %q", got, "لاتسديد")
+	}
+}
