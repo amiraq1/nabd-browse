@@ -590,7 +590,7 @@ func TestUnixDaemonPhase2InteractiveSnapshotAndMarkdownExtractIPC(t *testing.T) 
 	if err := json.Unmarshal(out.Bytes(), &extRes); err != nil {
 		t.Fatalf("unmarshal extract --markdown: %v (%s)", err, out.String())
 	}
-	if extRes.Format != "markdown" || !strings.Contains(extRes.Markdown, "# Fake Page") {
+	if extRes.Format != "markdown" || !strings.Contains(extRes.Markdown, "# Daemon Page") {
 		t.Fatalf("unexpected daemon extract result: %+v", extRes)
 	}
 

@@ -27,6 +27,28 @@ import (
 	"github.com/amiraq1/nabd-browse/internal/session"
 )
 
+func assertPrivateBlockedSnapshot(t *testing.T, snap *nabdbrowse.Snapshot, canaryURL, label string) {
+	t.Helper()
+	if snap == nil {
+		t.Fatalf("%s: snapshot is nil", label)
+	}
+	if strings.Contains(snap.Title, "CANARY_REACHED") {
+		t.Fatalf("%s: canary response leaked into title %q", label, snap.Title)
+	}
+	sawProxyBlock := false
+	for _, n := range snap.Nodes {
+		if strings.Contains(n.Name, "CANARY_REACHED") || strings.Contains(n.Value, "CANARY_REACHED") {
+			t.Fatalf("%s: canary content leaked into node %+v", label, n)
+		}
+		if strings.Contains(n.Name, "blocked by nabd-browse proxy") {
+			sawProxyBlock = true
+		}
+	}
+	if strings.HasPrefix(snap.URL, canaryURL) && !sawProxyBlock {
+		t.Errorf("%s: URL=%q reached canary origin without proxy block page; nodes=%+v", label, snap.URL, snap.Nodes)
+	}
+}
+
 func findChromeBinary() string {
 	if p := os.Getenv("NABD_CHROME"); p != "" {
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
@@ -585,9 +607,7 @@ func TestLiveE2E(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Snapshot after redirect-private.html failed: %v", err)
 			}
-			if strings.HasPrefix(snap.URL, canaryURL) {
-				t.Errorf("browser navigated to private canary URL %q", snap.URL)
-			}
+			assertPrivateBlockedSnapshot(t, snap, canaryURL, "redirect-private.html")
 		}
 		if hits := canaryHits.Load(); hits != 0 {
 			t.Errorf("canaryHits = %d, want 0 (egress guard leaked redirect)", hits)
@@ -608,9 +628,7 @@ func TestLiveE2E(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Snapshot after meta-refresh-private.html failed: %v", err)
 			}
-			if strings.HasPrefix(snap.URL, canaryURL) {
-				t.Errorf("browser meta-refreshed to private canary URL %q", snap.URL)
-			}
+			assertPrivateBlockedSnapshot(t, snap, canaryURL, "meta-refresh-private.html")
 		}
 		if hits := canaryHits.Load(); hits != 0 {
 			t.Errorf("canaryHits = %d, want 0 (egress guard leaked meta refresh)", hits)
