@@ -173,12 +173,16 @@ type Options struct {
 	AuditCheckpointPath string
 	AuditKeysPath       string
 
-	IdleTimeout        time.Duration
-	MemoryLimitBytes   int64
-	ExecPath           string
-	NoSandbox          bool
-	EnginePrefix       []string
-	ExtraArgs          []string
+	IdleTimeout      time.Duration
+	MemoryLimitBytes int64
+	ExecPath         string
+	NoSandbox        bool
+	EnginePrefix     []string
+	ExtraArgs        []string
+	// DevBypassEgress requests bypassing an unenforced egress canary check for
+	// local development (e.g. Termux/PRoot). It only has effect when built with
+	// -tags nbrowse_dev_bypass; default production builds remain fail-closed.
+	DevBypassEgress    bool
 	CustomPolicy       *CustomPolicy
 	ApprovalTTL        time.Duration
 	SnapshotMaxBytes   int
@@ -214,11 +218,11 @@ type managedBackend struct {
 	m *agent.ManagedAgent
 }
 
-func (b *managedBackend) ID() string              { return b.m.SessionID() }
-func (b *managedBackend) TargetID() string        { return b.m.TargetID() }
-func (b *managedBackend) Mode() safety.Mode       { return b.m.Mode() }
-func (b *managedBackend) Generation() uint64      { return b.m.Agent().Generation() }
-func (b *managedBackend) Close() error            { return b.m.Close() }
+func (b *managedBackend) ID() string                { return b.m.SessionID() }
+func (b *managedBackend) TargetID() string          { return b.m.TargetID() }
+func (b *managedBackend) Mode() safety.Mode         { return b.m.Mode() }
+func (b *managedBackend) Generation() uint64        { return b.m.Agent().Generation() }
+func (b *managedBackend) Close() error              { return b.m.Close() }
 func (b *managedBackend) Approver() safety.Approver { return b.m.Approver() }
 func (b *managedBackend) Goto(ctx context.Context, in agent.GotoInput) (*agent.GotoResult, error) {
 	return b.m.Agent().Goto(ctx, in)
@@ -407,6 +411,7 @@ func OpenWithControl(ctx context.Context, opts Options) (*Session, *HumanControl
 			NoSandbox:        opts.NoSandbox,
 			EnginePrefix:     append([]string(nil), opts.EnginePrefix...),
 			ExtraArgs:        append([]string(nil), opts.ExtraArgs...),
+			DevBypassEgress:  opts.DevBypassEgress,
 			ApprovalTTL:      opts.ApprovalTTL,
 			CustomPolicy:     custom,
 			AuditLogger:      aud,

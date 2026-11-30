@@ -34,10 +34,11 @@ type SessionConfig struct {
 	MemoryPollInterval time.Duration
 	CgroupMemoryPath   string
 
-	ExecPath     string
-	NoSandbox    bool
-	EnginePrefix []string
-	ExtraArgs    []string
+	ExecPath        string
+	NoSandbox       bool
+	EnginePrefix    []string
+	ExtraArgs       []string
+	DevBypassEgress bool
 
 	ApprovalTTL      time.Duration
 	CustomPolicy     *safety.CustomPolicy
@@ -56,6 +57,8 @@ type ManagedAgent struct {
 	agent *Agent
 }
 
+var openSession = session.Open
+
 // OpenManaged opens a fail-closed guarded browser session, constructs a per-session
 // single-use ApprovalStore, and wraps both in an Agent.
 func OpenManaged(ctx context.Context, cfg SessionConfig) (*ManagedAgent, error) {
@@ -72,7 +75,7 @@ func OpenManaged(ctx context.Context, cfg SessionConfig) (*ManagedAgent, error) 
 		aud = cfg.AuditLogger
 	}
 
-	sess, err := session.Open(ctx, session.Options{
+	sess, err := openSession(ctx, session.Options{
 		Mode:               cfg.Mode,
 		ProfileMode:        profMode,
 		UserDataDir:        cfg.UserDataDir,
@@ -86,6 +89,7 @@ func OpenManaged(ctx context.Context, cfg SessionConfig) (*ManagedAgent, error) 
 			Prefix:    cfg.EnginePrefix,
 			ExtraArgs: cfg.ExtraArgs,
 		},
+		DevBypass:   cfg.DevBypassEgress,
 		AuditLogger: aud,
 		Now:         cfg.Now,
 	})
