@@ -406,6 +406,8 @@ func cmdSnapshot(args []string, deps cliDeps) int {
 	runDir := fs.String("run-dir", "", "runtime socket directory")
 	sessionFlag := fs.String("session", "", "session ID")
 	formatFlag := fs.String("format", "json", "output format (json|text)")
+	interactiveOnly := fs.Bool("interactive-only", false, "include only interactive controls")
+	fs.BoolVar(interactiveOnly, "i", false, "include only interactive controls")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
 	}
@@ -417,7 +419,10 @@ func cmdSnapshot(args []string, deps cliDeps) int {
 	if err != nil {
 		return failUsage(deps, err)
 	}
-	raw, err := deps.sendIPC(agentSockPath(rd), "snapshot", map[string]any{"session_id": sid})
+	raw, err := deps.sendIPC(agentSockPath(rd), "snapshot", map[string]any{
+		"session_id":       sid,
+		"interactive_only": *interactiveOnly,
+	})
 	if err != nil {
 		return failIPC(deps, err)
 	}
@@ -440,8 +445,22 @@ func cmdExtract(args []string, deps cliDeps) int {
 	fs := newFlagSet("extract", deps)
 	runDir := fs.String("run-dir", "", "runtime socket directory")
 	sessionFlag := fs.String("session", "", "session ID")
+	mdFlag := fs.Bool("markdown", false, "extract readable content as Markdown")
+	formatFlag := fs.String("format", "", "extract format (text|markdown)")
 	if err := fs.Parse(args); err != nil {
 		return exitUsage
+	}
+	fmtStr := strings.ToLower(strings.TrimSpace(*formatFlag))
+	if *mdFlag {
+		if fmtStr != "" && fmtStr != string(agent.ExtractFormatMarkdown) {
+			return failUsage(deps, errors.New("--markdown conflicts with --format="+*formatFlag))
+		}
+		fmtStr = string(agent.ExtractFormatMarkdown)
+	} else if fmtStr == "" {
+		fmtStr = string(agent.ExtractFormatText)
+	}
+	if fmtStr != string(agent.ExtractFormatText) && fmtStr != string(agent.ExtractFormatMarkdown) {
+		return failUsage(deps, fmt.Errorf("unsupported extract format %q (expected text or markdown)", fmtStr))
 	}
 	sid, err := resolveSessionFlag(*sessionFlag, deps)
 	if err != nil {
@@ -451,7 +470,10 @@ func cmdExtract(args []string, deps cliDeps) int {
 	if err != nil {
 		return failUsage(deps, err)
 	}
-	raw, err := deps.sendIPC(agentSockPath(rd), "extract", map[string]any{"session_id": sid})
+	raw, err := deps.sendIPC(agentSockPath(rd), "extract", map[string]any{
+		"session_id": sid,
+		"format":     fmtStr,
+	})
 	if err != nil {
 		return failIPC(deps, err)
 	}

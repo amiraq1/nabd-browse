@@ -72,7 +72,11 @@ func (f *unixFakeSession) Goto(_ context.Context, in agent.GotoInput) (*agent.Go
 	return &agent.GotoResult{URL: f.url, Title: "Daemon Page", Generation: f.gen, UntrustedData: true}, nil
 }
 
-func (f *unixFakeSession) Snapshot(_ context.Context) (*agent.Snapshot, error) {
+func (f *unixFakeSession) Snapshot(ctx context.Context) (*agent.Snapshot, error) {
+	return f.SnapshotWithOptions(ctx, agent.SnapshotOptions{})
+}
+
+func (f *unixFakeSession) SnapshotWithOptions(_ context.Context, opts agent.SnapshotOptions) (*agent.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.snapSeq++
@@ -80,6 +84,16 @@ func (f *unixFakeSession) Snapshot(_ context.Context) (*agent.Snapshot, error) {
 		f.gen = 1
 	}
 	f.latestSnap = fmt.Sprintf("snap_%04d", f.snapSeq)
+	nodes := []agent.SnapshotNode{
+		{Ref: 1, Role: "button", Name: "Pay now", FrameID: "main"},
+		{Ref: 2, Role: "button", Name: "Toggle", FrameID: "main"},
+	}
+	filtered := 0
+	if !opts.InteractiveOnly {
+		nodes = append(nodes, agent.SnapshotNode{Ref: 3, Role: "heading", Name: "Daemon Page", FrameID: "main"})
+	} else {
+		filtered = 1
+	}
 	return &agent.Snapshot{
 		SchemaVersion: 1,
 		SessionID:     f.id,
@@ -90,15 +104,35 @@ func (f *unixFakeSession) Snapshot(_ context.Context) (*agent.Snapshot, error) {
 		URL:           f.url,
 		Title:         "Daemon Page",
 		UntrustedData: true,
-		Nodes: []agent.SnapshotNode{
-			{Ref: 1, Role: "button", Name: "Pay now", FrameID: "main"},
-			{Ref: 2, Role: "button", Name: "Toggle", FrameID: "main"},
-		},
+		FilteredCount: filtered,
+		Nodes:         nodes,
 	}, nil
 }
 
-func (f *unixFakeSession) Extract(_ context.Context) (*agent.ExtractResult, error) {
-	return &agent.ExtractResult{URL: f.url, Title: "Daemon Page", Generation: f.gen, UntrustedData: true}, nil
+func (f *unixFakeSession) Extract(ctx context.Context) (*agent.ExtractResult, error) {
+	return f.ExtractWithOptions(ctx, agent.ExtractOptions{Format: agent.ExtractFormatText})
+}
+
+func (f *unixFakeSession) ExtractWithOptions(_ context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error) {
+	fmtStr := strings.ToLower(strings.TrimSpace(string(opts.Format)))
+	if fmtStr == "" {
+		fmtStr = string(agent.ExtractFormatText)
+	}
+	if fmtStr != string(agent.ExtractFormatText) && fmtStr != string(agent.ExtractFormatMarkdown) {
+		return nil, safety.NewPolicyDenied("INVALID_EXTRACT_FORMAT", "unsupported extract format")
+	}
+	md := ""
+	if fmtStr == string(agent.ExtractFormatMarkdown) {
+		md = "# Daemon Page"
+	}
+	return &agent.ExtractResult{
+		URL:           f.url,
+		Title:         "Daemon Page",
+		Generation:    f.gen,
+		UntrustedData: true,
+		Format:        fmtStr,
+		Markdown:      md,
+	}, nil
 }
 
 func (f *unixFakeSession) Click(_ context.Context, in agent.ActionInput) (*agent.ActionResult, error) {
@@ -478,5 +512,106 @@ func TestF04F06F11DaemonAuditChallengesEngineMatchAndConnDeadlines(t *testing.T)
 	res, err := audit.Verify(filepath.Join(auditDir, "logs"), filepath.Join(auditDir, "checkpoint.json"), keys)
 	if err != nil || !res.CheckpointMatched || res.Records < 1 {
 		t.Fatalf("daemon audit verify failed: %+v err=%v", res, err)
+	}
+}
+
+func TestUnixDaemonPhase2InteractiveSnapshotAndMarkdownExtractIPC(t *testing.T) {
+	t.Setenv("NBROWSE_AUDIT_DIR", filepath.Join(t.TempDir(), "audit"))
+	runDir := filepath.Join(t.TempDir(), "run")
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	openFn := func(_ context.Context, cfg agent.SessionConfig) (daemonSession, error) {
+		return &unixFakeSession{
+			id:      "s_unix_p2",
+			tid:     "t_unix_p2",
+			mode:    cfg.Mode,
+			profile: cfg.ProfileMode,
+			store:   safety.NewApprovalStore(safety.ApprovalConfig{}),
+			ledger:  agent.NewOutcomeLedger(nil),
+			state:   "running",
+			url:     "https://example.com/",
+		}, nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srvErrCh := make(chan error, 1)
+	go func() {
+		srvErrCh <- serveDaemonUnix(ctx, runDir, 250*time.Millisecond, openFn)
+	}()
+
+	agentSock := filepath.Join(runDir, agentSocketName)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := sendIPC(agentSock, "ping", nil); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	newDeps := func() (cliDeps, *bytes.Buffer, *bytes.Buffer) {
+		var out, errBuf bytes.Buffer
+		return cliDeps{
+			runDirFn:     func() (string, error) { return runDir, nil },
+			ensureDaemon: func(string, time.Duration) error { return nil },
+			sendIPC:      sendIPC,
+			lookupEnv:    os.Getenv,
+			stdout:       &out,
+			stderr:       &errBuf,
+		}, &out, &errBuf
+	}
+
+	d, out, errBuf := newDeps()
+	if code := runCLI(ctx, []string{"start", "--run-dir", runDir}, d); code != 0 {
+		t.Fatalf("start exit=%d (%s)", code, errBuf.String())
+	}
+	var startRes map[string]any
+	_ = json.Unmarshal(out.Bytes(), &startRes)
+	sid := startRes["session_id"].(string)
+
+	// snapshot -i over real agent.sock Unix IPC.
+	d, out, errBuf = newDeps()
+	if code := runCLI(ctx, []string{"snapshot", "--run-dir", runDir, "--session", sid, "-i"}, d); code != 0 {
+		t.Fatalf("snapshot -i exit=%d (%s)", code, errBuf.String())
+	}
+	var snapRes agent.Snapshot
+	if err := json.Unmarshal(out.Bytes(), &snapRes); err != nil {
+		t.Fatalf("unmarshal snapshot -i: %v (%s)", err, out.String())
+	}
+	if snapRes.FilteredCount != 1 {
+		t.Fatalf("daemon snapshot -i filtered_count=%d, want 1", snapRes.FilteredCount)
+	}
+
+	// extract --markdown over real agent.sock Unix IPC.
+	d, out, errBuf = newDeps()
+	if code := runCLI(ctx, []string{"extract", "--run-dir", runDir, "--session", sid, "--markdown"}, d); code != 0 {
+		t.Fatalf("extract --markdown exit=%d (%s)", code, errBuf.String())
+	}
+	var extRes agent.ExtractResult
+	if err := json.Unmarshal(out.Bytes(), &extRes); err != nil {
+		t.Fatalf("unmarshal extract --markdown: %v (%s)", err, out.String())
+	}
+	if extRes.Format != "markdown" || !strings.Contains(extRes.Markdown, "# Daemon Page") {
+		t.Fatalf("unexpected daemon extract result: %+v", extRes)
+	}
+
+	// Unsupported extract format over IPC returns POLICY_DENIED error.
+	if _, err := sendIPC(agentSock, "extract", map[string]any{
+		"session_id": sid,
+		"format":     "csv",
+	}); err == nil {
+		t.Fatal("expected IPC error for unsupported extract format")
+	} else {
+		var se *safety.SafetyError
+		if !errors.As(err, &se) || se.Code != safety.ErrCodePolicyDenied {
+			t.Fatalf("unexpected IPC error %v, want POLICY_DENIED", err)
+		}
+	}
+
+	cancel()
+	if err := <-srvErrCh; err != nil {
+		t.Fatalf("daemon Serve exit err=%v", err)
 	}
 }

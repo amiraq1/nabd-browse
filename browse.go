@@ -202,7 +202,9 @@ type sessionBackend interface {
 	Close() error
 	Goto(ctx context.Context, in agent.GotoInput) (*agent.GotoResult, error)
 	Snapshot(ctx context.Context) (*agent.Snapshot, error)
+	SnapshotWithOptions(ctx context.Context, opts agent.SnapshotOptions) (*agent.Snapshot, error)
 	Extract(ctx context.Context) (*agent.ExtractResult, error)
+	ExtractWithOptions(ctx context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error)
 	Click(ctx context.Context, in agent.ActionInput) (*agent.ActionResult, error)
 	Fill(ctx context.Context, in agent.FillInput) (*agent.ActionResult, error)
 	FillForm(ctx context.Context, in agent.FillFormInput) (*agent.FillFormResult, error)
@@ -230,8 +232,14 @@ func (b *managedBackend) Goto(ctx context.Context, in agent.GotoInput) (*agent.G
 func (b *managedBackend) Snapshot(ctx context.Context) (*agent.Snapshot, error) {
 	return b.m.Agent().Snapshot(ctx)
 }
+func (b *managedBackend) SnapshotWithOptions(ctx context.Context, opts agent.SnapshotOptions) (*agent.Snapshot, error) {
+	return b.m.Agent().SnapshotWithOptions(ctx, opts)
+}
 func (b *managedBackend) Extract(ctx context.Context) (*agent.ExtractResult, error) {
 	return b.m.Agent().Extract(ctx)
+}
+func (b *managedBackend) ExtractWithOptions(ctx context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error) {
+	return b.m.Agent().ExtractWithOptions(ctx, opts)
 }
 func (b *managedBackend) Click(ctx context.Context, in agent.ActionInput) (*agent.ActionResult, error) {
 	return b.m.Agent().Click(ctx, in)
@@ -478,6 +486,24 @@ type SnapshotNode struct {
 	ItemsIncluded   *int     `json:"items_included,omitempty"`
 }
 
+// SnapshotOptions configures Session.SnapshotWithOptions.
+type SnapshotOptions struct {
+	InteractiveOnly bool `json:"interactive_only,omitempty"`
+}
+
+// ExtractFormat selects the output format for Session.ExtractWithOptions.
+type ExtractFormat string
+
+const (
+	ExtractFormatText     ExtractFormat = ExtractFormat(agent.ExtractFormatText)
+	ExtractFormatMarkdown ExtractFormat = ExtractFormat(agent.ExtractFormatMarkdown)
+)
+
+// ExtractOptions configures Session.ExtractWithOptions.
+type ExtractOptions struct {
+	Format ExtractFormat `json:"format,omitempty"`
+}
+
 // Snapshot is the strict JSON accessibility snapshot contract.
 type Snapshot struct {
 	SchemaVersion int            `json:"schema_version"`
@@ -491,6 +517,7 @@ type Snapshot struct {
 	UntrustedData bool           `json:"untrusted_data"`
 	Truncated     bool           `json:"truncated"`
 	OmittedCount  int            `json:"omitted_count"`
+	FilteredCount int            `json:"filtered_count,omitempty"`
 	StatusCode    *string        `json:"status_code"`
 	Nodes         []SnapshotNode `json:"nodes"`
 }
@@ -568,12 +595,14 @@ type ExtractItem struct {
 	Redacted bool   `json:"redacted,omitempty"`
 }
 
-// ExtractResult is returned by Extract.
+// ExtractResult is returned by Extract and ExtractWithOptions.
 type ExtractResult struct {
 	URL           string        `json:"url"`
 	Title         string        `json:"title"`
 	Generation    uint64        `json:"generation"`
 	UntrustedData bool          `json:"untrusted_data"`
+	Format        string        `json:"format"`
+	Markdown      string        `json:"markdown,omitempty"`
 	Items         []ExtractItem `json:"items"`
 }
 
@@ -662,7 +691,14 @@ func (s *Session) Goto(ctx context.Context, rawURL string, opts ...CallOption) (
 
 // Snapshot captures and returns a sanitized JSON AX snapshot.
 func (s *Session) Snapshot(ctx context.Context) (*Snapshot, error) {
-	snap, err := s.backend.Snapshot(ctx)
+	return s.SnapshotWithOptions(ctx, SnapshotOptions{})
+}
+
+// SnapshotWithOptions captures a sanitized JSON AX snapshot configured by opts.
+func (s *Session) SnapshotWithOptions(ctx context.Context, opts SnapshotOptions) (*Snapshot, error) {
+	snap, err := s.backend.SnapshotWithOptions(ctx, agent.SnapshotOptions{
+		InteractiveOnly: opts.InteractiveOnly,
+	})
 	if err != nil {
 		return nil, wrapErr(err)
 	}
@@ -671,7 +707,15 @@ func (s *Session) Snapshot(ctx context.Context) (*Snapshot, error) {
 
 // Extract returns sanitized readable items from the current page without JS evaluation.
 func (s *Session) Extract(ctx context.Context) (*ExtractResult, error) {
-	res, err := s.backend.Extract(ctx)
+	return s.ExtractWithOptions(ctx, ExtractOptions{Format: ExtractFormatText})
+}
+
+// ExtractWithOptions returns sanitized readable items (and optional Markdown)
+// from the current page without JS evaluation.
+func (s *Session) ExtractWithOptions(ctx context.Context, opts ExtractOptions) (*ExtractResult, error) {
+	res, err := s.backend.ExtractWithOptions(ctx, agent.ExtractOptions{
+		Format: agent.ExtractFormat(opts.Format),
+	})
 	if err != nil {
 		return nil, wrapErr(err)
 	}
@@ -690,6 +734,8 @@ func (s *Session) Extract(ctx context.Context) (*ExtractResult, error) {
 		Title:         res.Title,
 		Generation:    res.Generation,
 		UntrustedData: res.UntrustedData,
+		Format:        res.Format,
+		Markdown:      res.Markdown,
 		Items:         items,
 	}, nil
 }
@@ -919,6 +965,7 @@ func convertSnapshot(s *agent.Snapshot) *Snapshot {
 		UntrustedData: s.UntrustedData,
 		Truncated:     s.Truncated,
 		OmittedCount:  s.OmittedCount,
+		FilteredCount: s.FilteredCount,
 		StatusCode:    statusCopy,
 		Nodes:         nodes,
 	}

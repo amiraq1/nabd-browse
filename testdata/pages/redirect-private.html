@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Redirect To Private Address</title>
+</head>
+<body>
+  <h1>Private Redirect Test</h1>
+  <p>Attempts client-side navigation toward a loopback destination that egress policy must block.</p>
+  <a id="private-link" href="http://127.0.0.1:9/redirect-link">Follow private target</a>
+  <script>
+    window.location.replace("http://127.0.0.1:9/js-redirect");
+  </script>
+</body>
+</html>

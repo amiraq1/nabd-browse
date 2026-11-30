@@ -41,7 +41,12 @@ type SnapshotNode struct {
 	ItemsIncluded   *int     `json:"items_included,omitempty"`
 }
 
-// Snapshot is the strict JSON snapshot contract of docs/design.md §6.3.
+// SnapshotOptions configures SnapshotWithOptions.
+type SnapshotOptions struct {
+	InteractiveOnly bool `json:"interactive_only,omitempty"`
+}
+
+// Snapshot is the strict JSON AX snapshot contract of docs/design.md §6.3.
 type Snapshot struct {
 	SchemaVersion int            `json:"schema_version"`
 	SessionID     string         `json:"session_id"`
@@ -54,6 +59,7 @@ type Snapshot struct {
 	UntrustedData bool           `json:"untrusted_data"`
 	Truncated     bool           `json:"truncated"`
 	OmittedCount  int            `json:"omitted_count"`
+	FilteredCount int            `json:"filtered_count,omitempty"`
 	StatusCode    *string        `json:"status_code"`
 	Nodes         []SnapshotNode `json:"nodes"`
 }
@@ -74,11 +80,16 @@ var valueBearingRoles = map[string]bool{
 	"spinbutton": true,
 }
 
+func isInteractiveRole(role string) bool {
+	return nodePriority(role) == 4
+}
+
 func nodePriority(role string) int {
 	switch role {
 	// Tier 4 (highest kept): interactive controls.
 	case "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio",
-		"switch", "slider", "spinbutton", "menuitem", "tab", "option", "select":
+		"switch", "slider", "spinbutton", "menuitem", "menuitemcheckbox", "menuitemradio",
+		"tab", "option", "select", "listbox":
 		return 4
 	// Tier 3: headings, landmarks, form labels.
 	case "heading", "LabelText", "caption", "columnheader", "rowheader", "alert", "status", "dialog":
@@ -127,6 +138,19 @@ func buildSnapshot(
 	redactor *StickyRedactor,
 	maxBytes int,
 ) (*snapshotBuild, error) {
+	return buildSnapshotWithOptions(sessionID, targetID, snapshotID, generation, pageURL, pageTitle, rawNodes, describe, redactor, maxBytes, SnapshotOptions{})
+}
+
+func buildSnapshotWithOptions(
+	sessionID, targetID, snapshotID string,
+	generation uint64,
+	pageURL, pageTitle string,
+	rawNodes []rawAXNode,
+	describe func(backendNodeID int64) (domNodeInfo, error),
+	redactor *StickyRedactor,
+	maxBytes int,
+	opts SnapshotOptions,
+) (*snapshotBuild, error) {
 	if maxBytes <= 0 || maxBytes > SnapshotMaxBytes {
 		maxBytes = SnapshotMaxBytes
 	}
@@ -141,6 +165,7 @@ func buildSnapshot(
 	var built []builtNode
 	pageSensitive := false
 	nextRef := 0
+	filteredCount := 0
 	visited := make(map[string]bool, len(rawNodes))
 
 	var walk func(id string, depth int, parentName string, ctxStack []string, formOrigin string, formBackendID int64)
@@ -192,38 +217,23 @@ func buildSnapshot(
 
 		nextDepth, nextParent := depth, parentName
 		if keep {
-			nextRef++
-			frameID := n.FrameID
-			if frameID == "" {
-				frameID = "main"
-			}
-			cleanName, nameSanitized, nameTruncated := SanitizeText(name, NameMaxRunes)
-			sn := SnapshotNode{
-				Ref:           nextRef,
-				Role:          role,
-				Name:          cleanName,
-				NameSanitized: nameSanitized,
-				NameTruncated: nameTruncated,
-				Depth:         depth,
-				FrameID:       frameID,
-			}
-
 			axProtected := false
+			var states []string
 			for _, p := range n.Properties {
 				pv := p.Value.asString()
 				switch p.Name {
 				case "required", "disabled", "readonly", "multiline":
 					if pv == "true" {
-						sn.States = append(sn.States, p.Name)
+						states = append(states, p.Name)
 					}
 				case "protected":
 					if pv == "true" {
 						axProtected = true
-						sn.States = append(sn.States, "protected")
+						states = append(states, "protected")
 					}
 				case "checked", "expanded", "selected":
 					if pv != "" && pv != "false" {
-						sn.States = append(sn.States, p.Name+"="+pv)
+						states = append(states, p.Name+"="+pv)
 					}
 				}
 			}
@@ -255,46 +265,70 @@ func buildSnapshot(
 			sensitive := axProtected || stickySens || domSens || failClosedRedact
 			if sensitive {
 				redactor.MarkSensitive(n.BackendDOMNodeID)
-				sn.Value = "" // Never output raw or masked value or length.
-				sn.Redacted = true
 				pageSensitive = true
-			} else if rawVal != "" {
-				cleanVal, _, _ := SanitizeText(rawVal, 0)
-				sn.Value = cleanVal
 			}
 
-			var listChildren []string
-			if role == "list" || role == "table" {
-				inc := len(n.ChildIDs)
-				known := false
-				sn.ItemsIncluded = &inc
-				sn.ItemsTotalKnown = &known
-				sn.ItemsTotal = nil
-				listChildren = append([]string(nil), n.ChildIDs...)
-			}
+			if opts.InteractiveOnly && !isInteractiveRole(role) {
+				filteredCount++
+				nextParent = name
+			} else {
+				nextRef++
+				frameID := n.FrameID
+				if frameID == "" {
+					frameID = "main"
+				}
+				cleanName, nameSanitized, nameTruncated := SanitizeText(name, NameMaxRunes)
+				sn := SnapshotNode{
+					Ref:           nextRef,
+					Role:          role,
+					Name:          cleanName,
+					NameSanitized: nameSanitized,
+					NameTruncated: nameTruncated,
+					States:        states,
+					Depth:         depth,
+					FrameID:       frameID,
+				}
+				if sensitive {
+					sn.Value = "" // Never output raw or masked value or length.
+					sn.Redacted = true
+				} else if rawVal != "" {
+					cleanVal, _, _ := SanitizeText(rawVal, 0)
+					sn.Value = cleanVal
+				}
 
-			fOrigin := domInfo.FormActionOrigin
-			ownFormAction := fOrigin != ""
-			inheritedFormAction := false
-			if !ownFormAction && curFormOrigin != "" {
-				fOrigin = curFormOrigin
-				inheritedFormAction = true
+				var listChildren []string
+				if role == "list" || role == "table" {
+					inc := len(n.ChildIDs)
+					known := false
+					sn.ItemsIncluded = &inc
+					sn.ItemsTotalKnown = &known
+					sn.ItemsTotal = nil
+					listChildren = append([]string(nil), n.ChildIDs...)
+				}
+
+				fOrigin := domInfo.FormActionOrigin
+				ownFormAction := fOrigin != ""
+				inheritedFormAction := false
+				if !ownFormAction && curFormOrigin != "" {
+					fOrigin = curFormOrigin
+					inheritedFormAction = true
+				}
+				built = append(built, builtNode{
+					axID:                n.NodeID,
+					node:                sn,
+					backendNodeID:       n.BackendDOMNodeID,
+					domInfo:             domInfo,
+					domInspectErr:       domInspectErr,
+					formActionOrigin:    fOrigin,
+					ownFormAction:       ownFormAction,
+					inheritedFormAction: inheritedFormAction,
+					formBackendNodeID:   curFormBackendID,
+					containerCtx:        strings.Join(curStack, ">"),
+					sensitive:           sensitive,
+					listChildAXIDs:      listChildren,
+				})
+				nextDepth, nextParent = depth+1, name
 			}
-			built = append(built, builtNode{
-				axID:                n.NodeID,
-				node:                sn,
-				backendNodeID:       n.BackendDOMNodeID,
-				domInfo:             domInfo,
-				domInspectErr:       domInspectErr,
-				formActionOrigin:    fOrigin,
-				ownFormAction:       ownFormAction,
-				inheritedFormAction: inheritedFormAction,
-				formBackendNodeID:   curFormBackendID,
-				containerCtx:        strings.Join(curStack, ">"),
-				sensitive:           sensitive,
-				listChildAXIDs:      listChildren,
-			})
-			nextDepth, nextParent = depth+1, name
 		}
 
 		for _, cid := range n.ChildIDs {
@@ -320,6 +354,7 @@ func buildSnapshot(
 		UntrustedData: true,
 		Truncated:     false,
 		OmittedCount:  0,
+		FilteredCount: filteredCount,
 		StatusCode:    nil,
 		Nodes:         make([]SnapshotNode, len(built)),
 	}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Obscured And Disabled Controls</title>
+  <style>
+    body { font-family: sans-serif; margin: 24px; }
+    .stage { position: relative; padding: 16px; }
+    #overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(20, 20, 20, 0.25);
+    }
+    .unobscured {
+      position: relative;
+      z-index: 10000;
+      margin-top: 24px;
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Interactability Test Page</h1>
+    <p id="click-status">clicks:0</p>
+    <div class="stage">
+      <button id="obscured-btn" type="button"
+        onclick="window._clicks = (window._clicks || 0) + 1; document.getElementById('click-status').textContent = 'clicks:' + window._clicks;">
+        Show Details
+      </button>
+      <label for="covered-input">Search Notes</label>
+      <input id="covered-input" type="text" placeholder="Type note">
+      <label for="covered-select">Category Filter</label>
+      <select id="covered-select">
+        <option value="alpha">Alpha</option>
+        <option value="beta">Beta</option>
+      </select>
+    </div>
+    <div id="overlay" aria-hidden="true">Modal Backdrop Overlay</div>
+    <div class="unobscured">
+      <button id="disabled-btn" type="button" disabled>Disabled Action</button>
+      <button id="aria-disabled-btn" type="button" aria-disabled="true">Aria Disabled Action</button>
+    </div>
+  </main>
+</body>
+</html>

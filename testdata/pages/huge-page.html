@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Huge Page Stress Fixture</title>
+</head>
+<body>
+  <main>
+    <h1>Documentation Archive</h1>
+    <h2>Interactive Header Controls</h2>
+    <nav aria-label="Quick Actions">
+      <a href="http://e2e.test/docs-home">Docs Home</a>
+      <button type="button" id="btn-first">First Interactive Action</button>
+      <label for="quick-search">Quick Search</label>
+      <input id="quick-search" type="text" placeholder="Filter records">
+    </nav>
+    <h3>Detailed Specification Sections</h3>
+    <ul>
+      <li>Verification item alpha with <a href="http://e2e.test/spec-a">Spec A</a></li>
+      <li>Verification item beta with <ul><li>Nested verification detail</li></ul></li>
+    </ul>
+    <section id="bulk-content">
+      <p>Section 001: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 002: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 003: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 004: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 005: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 006: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 007: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 008: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 009: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 010: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 011: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 012: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 013: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 014: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 015: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 016: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 017: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 018: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 019: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+      <p>Section 020: Long descriptive architectural narrative ensuring snapshot byte truncation is exercised cleanly without requiring external dependencies or network fetches beyond the controlled local server.</p>
+    </section>
+  </main>
+  <script>
+    (function () {
+      const container = document.getElementById("bulk-content");
+      for (let i = 21; i <= 360; i++) {
+        const p = document.createElement("p");
+        p.textContent = "Section " + String(i).padStart(3, "0") +
+          ": Extended Arabic-ready content الفقرة رقم " + i +
+          " containing deterministic prose that forces the semantic accessibility tree JSON output past the 51200 byte hard truncation limit.";
+        container.appendChild(p);
+        if (i === 180 || i === 360) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = "Interactive Checkpoint " + i;
+          container.appendChild(btn);
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

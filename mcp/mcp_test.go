@@ -51,7 +51,11 @@ func (f *fakeMCPSession) Goto(_ context.Context, in agent.GotoInput) (*agent.Got
 	return &agent.GotoResult{URL: f.url, Title: "MCP Test", Generation: f.gen, UntrustedData: true}, nil
 }
 
-func (f *fakeMCPSession) Snapshot(_ context.Context) (*agent.Snapshot, error) {
+func (f *fakeMCPSession) Snapshot(ctx context.Context) (*agent.Snapshot, error) {
+	return f.SnapshotWithOptions(ctx, agent.SnapshotOptions{})
+}
+
+func (f *fakeMCPSession) SnapshotWithOptions(_ context.Context, opts agent.SnapshotOptions) (*agent.Snapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.snapSeq++
@@ -59,6 +63,17 @@ func (f *fakeMCPSession) Snapshot(_ context.Context) (*agent.Snapshot, error) {
 		f.gen = 1
 	}
 	f.latestSnap = fmt.Sprintf("snap_%04d", f.snapSeq)
+	nodes := []agent.SnapshotNode{
+		{Ref: 1, Role: "textbox", Name: "Email", FrameID: "main"},
+		{Ref: 2, Role: "textbox", Name: "Password", Redacted: true, FrameID: "main"},
+		{Ref: 3, Role: "button", Name: "Pay", FrameID: "main"},
+	}
+	filtered := 0
+	if !opts.InteractiveOnly {
+		nodes = append(nodes, agent.SnapshotNode{Ref: 4, Role: "heading", Name: "MCP Test", FrameID: "main"})
+	} else {
+		filtered = 1
+	}
 	return &agent.Snapshot{
 		SchemaVersion: 1,
 		SessionID:     f.id,
@@ -69,16 +84,32 @@ func (f *fakeMCPSession) Snapshot(_ context.Context) (*agent.Snapshot, error) {
 		URL:           f.url,
 		Title:         "MCP Test",
 		UntrustedData: true,
-		Nodes: []agent.SnapshotNode{
-			{Ref: 1, Role: "textbox", Name: "Email", FrameID: "main"},
-			{Ref: 2, Role: "textbox", Name: "Password", Redacted: true, FrameID: "main"},
-			{Ref: 3, Role: "button", Name: "Pay", FrameID: "main"},
-		},
+		FilteredCount: filtered,
+		Nodes:         nodes,
 	}, nil
 }
 
-func (f *fakeMCPSession) Extract(_ context.Context) (*agent.ExtractResult, error) {
-	return &agent.ExtractResult{URL: f.url, Title: "MCP Test", Generation: f.gen, UntrustedData: true}, nil
+func (f *fakeMCPSession) Extract(ctx context.Context) (*agent.ExtractResult, error) {
+	return f.ExtractWithOptions(ctx, agent.ExtractOptions{Format: agent.ExtractFormatText})
+}
+
+func (f *fakeMCPSession) ExtractWithOptions(_ context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error) {
+	fmtStr := string(opts.Format)
+	if fmtStr == "" {
+		fmtStr = string(agent.ExtractFormatText)
+	}
+	md := ""
+	if fmtStr == string(agent.ExtractFormatMarkdown) {
+		md = "# MCP Test"
+	}
+	return &agent.ExtractResult{
+		URL:           f.url,
+		Title:         "MCP Test",
+		Generation:    f.gen,
+		UntrustedData: true,
+		Format:        fmtStr,
+		Markdown:      md,
+	}, nil
 }
 
 func (f *fakeMCPSession) Click(_ context.Context, in agent.ActionInput) (*agent.ActionResult, error) {
@@ -713,5 +744,97 @@ func TestF03AndF04MCPSecretValidationAuditCloseAndSanitizedErrors(t *testing.T) 
 	defer mbHosted.Close()
 	if !mbHosted.HasHostApprover() {
 		t.Fatal("hosted ManagedBackend must report HasHostApprover() == true")
+	}
+}
+
+func TestPhase2MCPInteractiveSnapshotAndExtractMarkdown(t *testing.T) {
+	store := safety.NewApprovalStore(safety.ApprovalConfig{})
+	be := &fakeMCPBackend{sessions: map[string]*fakeMCPSession{}, store: store}
+	srv, err := NewServer(Config{Backend: be})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify browser_snapshot & browser_extract expose Phase 2 schema fields cleanly.
+	listResp := srv.dispatch(context.Background(), rpcRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage("1"),
+		Method:  "tools/list",
+	})
+	rawList, _ := json.Marshal(listResp.Result)
+	var listed struct {
+		Tools []Tool `json:"tools"`
+	}
+	if err := json.Unmarshal(rawList, &listed); err != nil {
+		t.Fatal(err)
+	}
+	for _, tl := range listed.Tools {
+		switch tl.Name {
+		case "browser_snapshot":
+			props := tl.InputSchema["properties"].(map[string]any)
+			if _, ok := props["interactive_only"]; !ok {
+				t.Fatal("browser_snapshot missing interactive_only schema property")
+			}
+		case "browser_extract":
+			props := tl.InputSchema["properties"].(map[string]any)
+			fmtProp, ok := props["format"].(map[string]any)
+			if !ok {
+				t.Fatal("browser_extract missing format schema property")
+			}
+			enumVals, _ := fmtProp["enum"].([]any)
+			if len(enumVals) != 2 || enumVals[0] != "text" || enumVals[1] != "markdown" {
+				t.Fatalf("browser_extract.format enum = %v, want [text markdown]", enumVals)
+			}
+		}
+	}
+
+	callTool := func(id string, name string, args map[string]any) rpcResponse {
+		b, _ := json.Marshal(map[string]any{"name": name, "arguments": args})
+		rawResp := srv.dispatch(context.Background(), rpcRequest{
+			JSONRPC: "2.0",
+			ID:      json.RawMessage(id),
+			Method:  "tools/call",
+			Params:  b,
+		})
+		wire, _ := json.Marshal(rawResp)
+		var decoded rpcResponse
+		_ = json.Unmarshal(wire, &decoded)
+		return decoded
+	}
+	startResp := callTool("2", "browser_start", map[string]any{})
+	startData := parseToolTextJSON(t, startResp)
+	sid := startData["session_id"].(string)
+
+	snapResp := callTool("3", "browser_snapshot", map[string]any{
+		"session_id":       sid,
+		"interactive_only": true,
+	})
+	if snapResp.Error != nil {
+		t.Fatalf("browser_snapshot(interactive_only) error: %+v", snapResp.Error)
+	}
+	snapMap := parseToolTextJSON(t, snapResp)
+	if snapMap["filtered_count"] != float64(1) {
+		t.Fatalf("expected filtered_count=1 from fakeMCPSession InteractiveOnly, got %+v", snapMap)
+	}
+
+	extResp := callTool("4", "browser_extract", map[string]any{
+		"session_id": sid,
+		"format":     "markdown",
+	})
+	if extResp.Error != nil {
+		t.Fatalf("browser_extract(markdown) error: %+v", extResp.Error)
+	}
+	extMap := parseToolTextJSON(t, extResp)
+	mdVal, _ := extMap["markdown"].(string)
+	if extMap["format"] != "markdown" || !strings.Contains(mdVal, "# MCP Test") {
+		t.Fatalf("unexpected markdown extract via MCP: %+v", extMap)
+	}
+
+	badExtResp := callTool("5", "browser_extract", map[string]any{
+		"session_id": sid,
+		"format":     "html",
+	})
+	if badExtResp.Error == nil || badExtResp.Error.Code != -32602 {
+		t.Fatalf("invalid browser_extract format resp=%+v, want -32602", badExtResp)
 	}
 }

@@ -124,12 +124,14 @@ type ExtractItem struct {
 	Redacted bool   `json:"redacted,omitempty"`
 }
 
-// ExtractResult is returned by Extract (pure read).
+// ExtractResult is returned by Extract and ExtractWithOptions (pure read).
 type ExtractResult struct {
 	URL           string        `json:"url"`
 	Title         string        `json:"title"`
 	Generation    uint64        `json:"generation"`
 	UntrustedData bool          `json:"untrusted_data"`
+	Format        string        `json:"format"`
+	Markdown      string        `json:"markdown,omitempty"`
 	Items         []ExtractItem `json:"items"`
 }
 
@@ -262,6 +264,11 @@ func (a *Agent) ResolveUnknownOutcome(res UnknownResolution) error {
 
 // Snapshot captures and returns a strict JSON AX snapshot (pure read).
 func (a *Agent) Snapshot(ctx context.Context) (*Snapshot, error) {
+	return a.SnapshotWithOptions(ctx, SnapshotOptions{})
+}
+
+// SnapshotWithOptions captures a strict JSON AX snapshot configured by opts (pure read).
+func (a *Agent) SnapshotWithOptions(ctx context.Context, opts SnapshotOptions) (*Snapshot, error) {
 	if err := a.sess.CheckAlive(); err != nil {
 		return nil, err
 	}
@@ -275,7 +282,7 @@ func (a *Agent) Snapshot(ctx context.Context) (*Snapshot, error) {
 		return nil, sErr
 	}
 
-	snap, _, err := a.captureSnapshot(ctx, "", true)
+	snap, _, err := a.captureSnapshot(ctx, "", true, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -293,10 +300,21 @@ func (a *Agent) Snapshot(ctx context.Context) (*Snapshot, error) {
 
 // Extract returns sanitized readable items from the current page without JS eval.
 func (a *Agent) Extract(ctx context.Context) (*ExtractResult, error) {
+	return a.ExtractWithOptions(ctx, ExtractOptions{Format: ExtractFormatText})
+}
+
+// ExtractWithOptions returns sanitized readable items (and optional Markdown when
+// opts.Format is ExtractFormatMarkdown) without JS eval.
+func (a *Agent) ExtractWithOptions(ctx context.Context, opts ExtractOptions) (*ExtractResult, error) {
 	if err := a.sess.CheckAlive(); err != nil {
 		return nil, err
 	}
 	a.sess.Touch()
+
+	normFmt, err := normalizeExtractFormat(opts.Format)
+	if err != nil {
+		return nil, err
+	}
 
 	if _, err := safety.Classify(safety.ActionInput{
 		Mode:   a.sess.Mode(),
@@ -306,7 +324,26 @@ func (a *Agent) Extract(ctx context.Context) (*ExtractResult, error) {
 		return nil, err
 	}
 
-	snap, _, err := a.captureSnapshot(ctx, "", false)
+	cdpSID := a.sess.InitialPage().SessionID()
+	domCache := make(map[int64]domNodeInfo)
+	domErrCache := make(map[int64]error)
+	describeCached := func(backendID int64) (domNodeInfo, error) {
+		if info, ok := domCache[backendID]; ok {
+			return info, nil
+		}
+		if cachedErr, ok := domErrCache[backendID]; ok {
+			return domNodeInfo{}, cachedErr
+		}
+		info, dErr := a.client.DescribeNode(ctx, cdpSID, backendID)
+		if dErr != nil {
+			domErrCache[backendID] = dErr
+			return domNodeInfo{}, dErr
+		}
+		domCache[backendID] = info
+		return info, nil
+	}
+
+	snap, _, rawNodes, pageURL, err := a.captureSnapshotWithMeta(ctx, "", false, SnapshotOptions{}, describeCached)
 	if err != nil {
 		return nil, err
 	}
@@ -323,6 +360,10 @@ func (a *Agent) Extract(ctx context.Context) (*ExtractResult, error) {
 			Redacted: n.Redacted,
 		})
 	}
+	md := ""
+	if normFmt == ExtractFormatMarkdown {
+		md = buildExtractMarkdown(pageURL, rawNodes, describeCached, a.redactor)
+	}
 	a.auditEntry(audit.Entry{
 		SessionID:  a.sess.ID(),
 		TargetID:   a.sess.InitialPage().TargetID(),
@@ -337,6 +378,8 @@ func (a *Agent) Extract(ctx context.Context) (*ExtractResult, error) {
 		Title:         snap.Title,
 		Generation:    snap.Generation,
 		UntrustedData: true,
+		Format:        string(normFmt),
+		Markdown:      md,
 		Items:         items,
 	}, nil
 }
@@ -775,7 +818,7 @@ func (a *Agent) FillForm(ctx context.Context, in FillFormInput) (*FillFormResult
 				if anyFilled {
 					settled = waitDOMQuiet(ctx, a.client, a.sess.InitialPage().SessionID(), a.domQuiet, a.domCeiling)
 					a.gen.Add(1)
-					snap, _, _ = a.captureSnapshot(ctx, "", true)
+					snap, _, _ = a.captureSnapshot(ctx, "", true, SnapshotOptions{})
 				}
 				a.auditEntry(audit.Entry{
 					SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(), SnapshotID: in.SnapshotID,
@@ -816,7 +859,7 @@ func (a *Agent) FillForm(ctx context.Context, in FillFormInput) (*FillFormResult
 
 	settled := waitDOMQuiet(ctx, a.client, a.sess.InitialPage().SessionID(), a.domQuiet, a.domCeiling)
 	gen := a.gen.Add(1)
-	snap, _, snapErr := a.captureSnapshot(ctx, "", true)
+	snap, _, snapErr := a.captureSnapshot(ctx, "", true, SnapshotOptions{})
 	if snapErr != nil {
 		return nil, snapErr
 	}
@@ -855,7 +898,7 @@ func (a *Agent) Screenshot(ctx context.Context, in ScreenshotInput) (*Screenshot
 	if lastSnapGen != genNow {
 		// No snapshot has been inspected at this generation (e.g., right after Goto);
 		// run an internal snapshot without replacing RefRegistry, or mark uncertain.
-		snap, _, err := a.captureSnapshot(ctx, pageURL, false)
+		snap, _, err := a.captureSnapshot(ctx, pageURL, false, SnapshotOptions{})
 		if err != nil {
 			uncertain = true
 		} else {
@@ -1135,26 +1178,43 @@ func (a *Agent) resolveAndVerifyLive(ctx context.Context, snapshotID string, ref
 	return entry, nil
 }
 
-func (a *Agent) captureSnapshot(ctx context.Context, fallbackURL string, registerRefs bool) (*Snapshot, []byte, error) {
+func (a *Agent) captureSnapshot(ctx context.Context, fallbackURL string, registerRefs bool, opts SnapshotOptions) (*Snapshot, []byte, error) {
+	snap, rawJSON, _, _, err := a.captureSnapshotWithMeta(ctx, fallbackURL, registerRefs, opts, nil)
+	return snap, rawJSON, err
+}
+
+func (a *Agent) captureSnapshotWithMeta(
+	ctx context.Context,
+	fallbackURL string,
+	registerRefs bool,
+	opts SnapshotOptions,
+	describeFn func(backendID int64) (domNodeInfo, error),
+) (*Snapshot, []byte, []rawAXNode, string, error) {
 	cdpSID := a.sess.InitialPage().SessionID()
 	targetID := a.sess.InitialPage().TargetID()
 	pageURL, title, err := a.client.PageInfo(ctx, cdpSID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("agent: read page info: %w", err)
+		return nil, nil, nil, "", fmt.Errorf("agent: read page info: %w", err)
 	}
 	if pageURL == "" {
 		pageURL = fallbackURL
 	}
 	rawNodes, err := a.client.FullAXTree(ctx, cdpSID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("agent: getFullAXTree: %w", err)
+		return nil, nil, nil, "", fmt.Errorf("agent: getFullAXTree: %w", err)
 	}
 
 	snapNum := a.snapSeq.Add(1)
 	snapID := fmt.Sprintf("snap_%04d", snapNum)
 	gen := a.gen.Load()
 
-	built, err := buildSnapshot(
+	if describeFn == nil {
+		describeFn = func(backendID int64) (domNodeInfo, error) {
+			return a.client.DescribeNode(ctx, cdpSID, backendID)
+		}
+	}
+
+	built, err := buildSnapshotWithOptions(
 		a.sess.ID(),
 		targetID,
 		snapID,
@@ -1162,14 +1222,13 @@ func (a *Agent) captureSnapshot(ctx context.Context, fallbackURL string, registe
 		pageURL,
 		title,
 		rawNodes,
-		func(backendID int64) (domNodeInfo, error) {
-			return a.client.DescribeNode(ctx, cdpSID, backendID)
-		},
+		describeFn,
 		a.redactor,
 		a.maxSnapBytes,
+		opts,
 	)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, "", err
 	}
 
 	if registerRefs {
@@ -1182,7 +1241,7 @@ func (a *Agent) captureSnapshot(ctx context.Context, fallbackURL string, registe
 	}
 	a.lastSnapGen = gen
 	a.stateMu.Unlock()
-	return built.snap, built.rawJSON, nil
+	return built.snap, built.rawJSON, rawNodes, pageURL, nil
 }
 
 func (a *Agent) currentPageURL(ctx context.Context) string {

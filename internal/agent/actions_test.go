@@ -820,14 +820,23 @@ func TestF01F03F07F08F10AgentSecurityRegressions(t *testing.T) {
 				fn: func(method string, params any, result any) error {
 					calls = append(calls, method)
 					switch method {
+					case "DOM.getContentQuads":
+						b, _ := json.Marshal(map[string]any{"quads": [][]float64{{10, 10, 110, 10, 110, 40, 10, 40}}})
+						_ = json.Unmarshal(b, result)
 					case "DOM.resolveNode":
 						b, _ := json.Marshal(map[string]any{"object": map[string]any{"objectId": "obj_99"}})
 						_ = json.Unmarshal(b, result)
 					case "Runtime.callFunctionOn":
 						m, _ := params.(map[string]any)
-						prepFnDecl, _ = m["functionDeclaration"].(string)
-						b, _ := json.Marshal(map[string]any{"result": map[string]any{"value": prepVal}})
-						_ = json.Unmarshal(b, result)
+						decl, _ := m["functionDeclaration"].(string)
+						if strings.Contains(decl, "pointerEvents") {
+							b, _ := json.Marshal(map[string]any{"result": map[string]any{"value": "ok"}})
+							_ = json.Unmarshal(b, result)
+						} else {
+							prepFnDecl = decl
+							b, _ := json.Marshal(map[string]any{"result": map[string]any{"value": prepVal}})
+							_ = json.Unmarshal(b, result)
+						}
 					case "Input.insertText":
 						m, _ := params.(map[string]any)
 						insertedText, _ = m["text"].(string)
@@ -858,6 +867,188 @@ func TestF01F03F07F08F10AgentSecurityRegressions(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSharedInteractabilityChecksAndDriverMethods(t *testing.T) {
+	failureCases := []struct {
+		name      string
+		quads     [][]float64
+		quadErr   error
+		checkCode string
+	}{
+		{name: "no_quads", quads: nil, checkCode: "ok"},
+		{name: "quad_error", quadErr: errors.New("stale node"), checkCode: "ok"},
+		{name: "disabled", quads: [][]float64{{10, 10, 90, 10, 90, 40, 10, 40}}, checkCode: "disabled"},
+		{name: "aria_disabled", quads: [][]float64{{10, 10, 90, 10, 90, 40, 10, 40}}, checkCode: "aria_disabled"},
+		{name: "hidden", quads: [][]float64{{10, 10, 90, 10, 90, 40, 10, 40}}, checkCode: "hidden"},
+		{name: "pointer_events_none", quads: [][]float64{{10, 10, 90, 10, 90, 40, 10, 40}}, checkCode: "pointer_events_none"},
+		{name: "zero_dimensions", quads: [][]float64{{10, 10, 10, 10, 10, 40, 10, 40}}, checkCode: "zero_dimensions"},
+		{name: "outside_viewport", quads: [][]float64{{10, 10, 90, 10, 90, 40, 10, 40}}, checkCode: "outside_viewport"},
+		{name: "obscured", quads: [][]float64{{10, 10, 90, 10, 90, 40, 10, 40}}, checkCode: "obscured"},
+	}
+
+	for _, tc := range failureCases {
+		for _, op := range []string{"click", "insert", "select"} {
+			var resolved, released bool
+			var dispatchedMouse, insertedText bool
+			conn := &driverMockConn{
+				fn: func(method string, params any, result any) error {
+					switch method {
+					case "DOM.getContentQuads":
+						if tc.quadErr != nil {
+							return tc.quadErr
+						}
+						b, _ := json.Marshal(map[string]any{"quads": tc.quads})
+						_ = json.Unmarshal(b, result)
+					case "DOM.resolveNode":
+						resolved = true
+						b, _ := json.Marshal(map[string]any{"object": map[string]any{"objectId": "obj_i"}})
+						_ = json.Unmarshal(b, result)
+					case "Runtime.callFunctionOn":
+						b, _ := json.Marshal(map[string]any{"result": map[string]any{"value": tc.checkCode}})
+						_ = json.Unmarshal(b, result)
+					case "Runtime.releaseObject":
+						released = true
+					case "Input.dispatchMouseEvent":
+						dispatchedMouse = true
+					case "Input.insertText":
+						insertedText = true
+					}
+					return nil
+				},
+			}
+			drv := &cdpClient{conn: conn}
+			var err error
+			switch op {
+			case "click":
+				err = drv.ClickNode(context.Background(), "cs_1", 50)
+			case "insert":
+				err = drv.InsertText(context.Background(), "cs_1", 50, "secret")
+			case "select":
+				err = drv.SelectOption(context.Background(), "cs_1", 50, "optA")
+			}
+			var se *safety.SafetyError
+			if !errors.As(err, &se) || se.Code != safety.ErrCodeNotInteractable {
+				t.Fatalf("%s/%s: err=%v, want NOT_INTERACTABLE", tc.name, op, err)
+			}
+			if dispatchedMouse || insertedText {
+				t.Fatalf("%s/%s dispatched input despite NOT_INTERACTABLE", tc.name, op)
+			}
+			if resolved && !released {
+				t.Fatalf("%s/%s leaked remote object", tc.name, op)
+			}
+		}
+	}
+
+	// Verify ClickNode & SelectOption happy paths release object, use quad center, and probe shadow DOM.
+	var clickX, clickY float64
+	var checkDecl string
+	var selectArgs []map[string]any
+	conn := &driverMockConn{
+		fn: func(method string, params any, result any) error {
+			switch method {
+			case "DOM.getContentQuads":
+				b, _ := json.Marshal(map[string]any{"quads": [][]float64{{20, 40, 100, 40, 100, 80, 20, 80}}})
+				_ = json.Unmarshal(b, result)
+			case "DOM.resolveNode":
+				b, _ := json.Marshal(map[string]any{"object": map[string]any{"objectId": "obj_ok"}})
+				_ = json.Unmarshal(b, result)
+			case "Runtime.callFunctionOn":
+				m, _ := params.(map[string]any)
+				decl, _ := m["functionDeclaration"].(string)
+				if strings.Contains(decl, "pointerEvents") {
+					checkDecl = decl
+					b, _ := json.Marshal(map[string]any{"result": map[string]any{"value": "ok"}})
+					_ = json.Unmarshal(b, result)
+				} else {
+					selectArgs, _ = m["arguments"].([]map[string]any)
+					b, _ := json.Marshal(map[string]any{"result": map[string]any{"value": true}})
+					_ = json.Unmarshal(b, result)
+				}
+			case "Input.dispatchMouseEvent":
+				m, _ := params.(map[string]any)
+				clickX, _ = m["x"].(float64)
+				clickY, _ = m["y"].(float64)
+			}
+			return nil
+		},
+	}
+	drv := &cdpClient{conn: conn}
+	if err := drv.ClickNode(context.Background(), "cs_1", 51); err != nil {
+		t.Fatalf("ClickNode happy path failed: %v", err)
+	}
+	if clickX != 60 || clickY != 60 {
+		t.Fatalf("ClickNode clicked (%v, %v), want (60, 60)", clickX, clickY)
+	}
+	if !strings.Contains(checkDecl, "getRootNode") || !strings.Contains(checkDecl, "assignedSlot") || !strings.Contains(checkDecl, "cur.host") {
+		t.Fatalf("ensureInteractable missing Shadow DOM / slot handling:\n%s", checkDecl)
+	}
+	if err := drv.SelectOption(context.Background(), "cs_1", 52, "val';alert(1)"); err != nil {
+		t.Fatalf("SelectOption happy path failed: %v", err)
+	}
+	if len(selectArgs) != 1 || selectArgs[0]["value"] != "val';alert(1)" {
+		t.Fatalf("SelectOption expected 1 JSON argument with option value, got %+v", selectArgs)
+	}
+}
+
+func TestAgentSnapshotOptionsAndExtractFormats(t *testing.T) {
+	c := newFakeClient()
+	c.pageURL = "https://shop.example/doc"
+	c.pageTitle = "Catalog"
+	c.axNodes = []rawAXNode{
+		{NodeID: "1", Role: strVal("RootWebArea"), ChildIDs: []string{"2", "3", "4", "5", "6"}},
+		{NodeID: "2", ParentID: "1", Role: strVal("heading"), Name: strVal("Welcome"), BackendDOMNodeID: 10},
+		{NodeID: "3", ParentID: "1", Role: strVal("paragraph"), Name: strVal("Intro copy"), BackendDOMNodeID: 11},
+		{NodeID: "4", ParentID: "1", Role: strVal("link"), Name: strVal("Home"), BackendDOMNodeID: 12},
+		{NodeID: "5", ParentID: "1", Role: strVal("button"), Name: strVal("Open Filter"), BackendDOMNodeID: 13},
+		{NodeID: "6", ParentID: "1", Role: strVal("textbox"), Name: strVal("Token"), Value: strVal("secret123"), BackendDOMNodeID: 14},
+	}
+	c.domNodes[10] = domNodeInfo{Tag: "h1"}
+	c.domNodes[11] = domNodeInfo{Tag: "p"}
+	c.domNodes[12] = domNodeInfo{Tag: "a", Attrs: map[string]string{"href": "/home"}}
+	c.domNodes[13] = domNodeInfo{Tag: "button"}
+	c.domNodes[14] = domNodeInfo{Tag: "input", Attrs: map[string]string{"type": "password"}}
+
+	ag, _, _, _ := newTestAgent(t, safety.ModeInteractiveApproval, c)
+	snap, err := ag.SnapshotWithOptions(context.Background(), SnapshotOptions{InteractiveOnly: true})
+	if err != nil {
+		t.Fatalf("SnapshotWithOptions failed: %v", err)
+	}
+	if snap.FilteredCount != 2 || snap.Truncated || len(snap.Nodes) != 3 {
+		t.Fatalf("SnapshotWithOptions = filtered=%d truncated=%v len=%d, want 2/false/3",
+			snap.FilteredCount, snap.Truncated, len(snap.Nodes))
+	}
+
+	txtRes, err := ag.ExtractWithOptions(context.Background(), ExtractOptions{})
+	if err != nil {
+		t.Fatalf("ExtractWithOptions(default) failed: %v", err)
+	}
+	if txtRes.Format != string(ExtractFormatText) || txtRes.Markdown != "" || len(txtRes.Items) == 0 || !txtRes.UntrustedData {
+		t.Fatalf("unexpected default ExtractWithOptions result: %+v", txtRes)
+	}
+
+	mdRes, err := ag.ExtractWithOptions(context.Background(), ExtractOptions{Format: ExtractFormatMarkdown})
+	if err != nil {
+		t.Fatalf("ExtractWithOptions(markdown) failed: %v", err)
+	}
+	if mdRes.Format != string(ExtractFormatMarkdown) || !mdRes.UntrustedData {
+		t.Fatalf("unexpected markdown format/untrusted: %+v", mdRes)
+	}
+	if !strings.Contains(mdRes.Markdown, "# Welcome") || !strings.Contains(mdRes.Markdown, "[Home](https://shop.example/home)") {
+		t.Fatalf("unexpected extracted markdown:\n%s", mdRes.Markdown)
+	}
+	if strings.Contains(mdRes.Markdown, "secret123") {
+		t.Fatalf("sensitive password leaked in extracted markdown:\n%s", mdRes.Markdown)
+	}
+
+	if _, err := ag.ExtractWithOptions(context.Background(), ExtractOptions{Format: "xml"}); err == nil {
+		t.Fatal("unsupported Extract format must fail")
+	} else {
+		var se *safety.SafetyError
+		if !errors.As(err, &se) || se.Code != safety.ErrCodePolicyDenied {
+			t.Fatalf("unsupported format err=%v, want POLICY_DENIED", err)
+		}
+	}
 }
 
 type driverMockConn struct {

@@ -2,6 +2,7 @@ package nabdbrowse_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
@@ -337,9 +338,12 @@ func TestPublicAPIExposesNoInternalTypes(t *testing.T) {
 		reflect.TypeOf((*nabdbrowse.Session)(nil)),
 		reflect.TypeOf((*nabdbrowse.HumanControl)(nil)),
 		reflect.TypeOf(nabdbrowse.Snapshot{}),
+		reflect.TypeOf(nabdbrowse.SnapshotOptions{}),
 		reflect.TypeOf(nabdbrowse.SnapshotNode{}),
 		reflect.TypeOf(nabdbrowse.ExtractResult{}),
+		reflect.TypeOf(nabdbrowse.ExtractOptions{}),
 		reflect.TypeOf(nabdbrowse.ExtractItem{}),
+		reflect.TypeOf(nabdbrowse.ExtractFormat("")),
 		reflect.TypeOf(nabdbrowse.GotoResult{}),
 		reflect.TypeOf(nabdbrowse.ActionResult{}),
 		reflect.TypeOf(nabdbrowse.FillFormResult{}),
@@ -401,5 +405,59 @@ func TestPublicAuditConfigValidation(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(stateDir, "logs.keys")); err != nil {
 		t.Errorf("expected sibling keys file: %v", err)
+	}
+}
+
+func TestPublicPhase2InteractiveSnapshotAndExtractMarkdown(t *testing.T) {
+	ctrl := &nabdbrowse.FakeBackendController{}
+	opts := nabdbrowse.Options{
+		Mode: nabdbrowse.ModeInteractiveApproval,
+	}
+	nabdbrowse.WithFakeBackend(ctrl)(&opts)
+
+	sess, err := nabdbrowse.Open(context.Background(), opts)
+	if err != nil {
+		t.Fatalf("Open failed: %v", err)
+	}
+	defer sess.Close()
+	if _, err := sess.Goto(context.Background(), "https://shop.example/"); err != nil {
+		t.Fatalf("Goto failed: %v", err)
+	}
+
+	snap, err := sess.SnapshotWithOptions(context.Background(), nabdbrowse.SnapshotOptions{InteractiveOnly: true})
+	if err != nil {
+		t.Fatalf("SnapshotWithOptions failed: %v", err)
+	}
+	if snap.FilteredCount != 1 || snap.Truncated || len(snap.Nodes) != 4 {
+		t.Fatalf("unexpected SnapshotWithOptions result: %+v", snap)
+	}
+	rawSnap, err := json.Marshal(snap)
+	if err != nil || !strings.Contains(string(rawSnap), `"filtered_count":1`) {
+		t.Fatalf("unexpected marshaled snapshot: %s (err=%v)", rawSnap, err)
+	}
+
+	txtExt, err := sess.Extract(context.Background())
+	if err != nil {
+		t.Fatalf("Extract failed: %v", err)
+	}
+	if txtExt.Format != string(nabdbrowse.ExtractFormatText) || txtExt.Markdown != "" || len(txtExt.Items) == 0 {
+		t.Fatalf("unexpected default Extract result: %+v", txtExt)
+	}
+
+	ext, err := sess.ExtractWithOptions(context.Background(), nabdbrowse.ExtractOptions{Format: nabdbrowse.ExtractFormatMarkdown})
+	if err != nil {
+		t.Fatalf("ExtractWithOptions(markdown) failed: %v", err)
+	}
+	if ext.Format != "markdown" || !strings.Contains(ext.Markdown, "# Test Page") || !ext.UntrustedData {
+		t.Fatalf("unexpected ExtractWithOptions(markdown) result: %+v", ext)
+	}
+
+	if _, err := sess.ExtractWithOptions(context.Background(), nabdbrowse.ExtractOptions{Format: "bad"}); err == nil {
+		t.Fatal("ExtractWithOptions with invalid format must fail")
+	} else {
+		var pubErr *nabdbrowse.Error
+		if !errors.As(err, &pubErr) || pubErr.Code != nabdbrowse.ErrCodePolicyDenied {
+			t.Fatalf("invalid format err = %v, want POLICY_DENIED", err)
+		}
 	}
 }

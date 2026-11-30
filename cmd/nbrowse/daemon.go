@@ -57,7 +57,9 @@ type daemonSession interface {
 	Close() error
 	Goto(ctx context.Context, in agent.GotoInput) (*agent.GotoResult, error)
 	Snapshot(ctx context.Context) (*agent.Snapshot, error)
+	SnapshotWithOptions(ctx context.Context, opts agent.SnapshotOptions) (*agent.Snapshot, error)
 	Extract(ctx context.Context) (*agent.ExtractResult, error)
+	ExtractWithOptions(ctx context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error)
 	Click(ctx context.Context, in agent.ActionInput) (*agent.ActionResult, error)
 	Fill(ctx context.Context, in agent.FillInput) (*agent.ActionResult, error)
 	FillForm(ctx context.Context, in agent.FillFormInput) (*agent.FillFormResult, error)
@@ -88,8 +90,14 @@ func (l *liveDaemonSession) Goto(ctx context.Context, in agent.GotoInput) (*agen
 func (l *liveDaemonSession) Snapshot(ctx context.Context) (*agent.Snapshot, error) {
 	return l.m.Agent().Snapshot(ctx)
 }
+func (l *liveDaemonSession) SnapshotWithOptions(ctx context.Context, opts agent.SnapshotOptions) (*agent.Snapshot, error) {
+	return l.m.Agent().SnapshotWithOptions(ctx, opts)
+}
 func (l *liveDaemonSession) Extract(ctx context.Context) (*agent.ExtractResult, error) {
 	return l.m.Agent().Extract(ctx)
+}
+func (l *liveDaemonSession) ExtractWithOptions(ctx context.Context, opts agent.ExtractOptions) (*agent.ExtractResult, error) {
+	return l.m.Agent().ExtractWithOptions(ctx, opts)
 }
 func (l *liveDaemonSession) Click(ctx context.Context, in agent.ActionInput) (*agent.ActionResult, error) {
 	return l.m.Agent().Click(ctx, in)
@@ -471,7 +479,8 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 
 	case "snapshot":
 		var in struct {
-			SessionID string `json:"session_id"`
+			SessionID       string `json:"session_id"`
+			InteractiveOnly bool   `json:"interactive_only"`
 		}
 		if err := json.Unmarshal(req.Payload, &in); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
@@ -480,7 +489,7 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 		if err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
-		snap, serr := sess.Snapshot(ctx)
+		snap, serr := sess.SnapshotWithOptions(ctx, agent.SnapshotOptions{InteractiveOnly: in.InteractiveOnly})
 		if serr != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(serr)}
 		}
@@ -490,15 +499,23 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 	case "extract":
 		var in struct {
 			SessionID string `json:"session_id"`
+			Format    string `json:"format"`
 		}
 		if err := json.Unmarshal(req.Payload, &in); err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
+		}
+		fmtStr := strings.ToLower(strings.TrimSpace(in.Format))
+		if fmtStr == "" {
+			fmtStr = string(agent.ExtractFormatText)
+		}
+		if fmtStr != string(agent.ExtractFormatText) && fmtStr != string(agent.ExtractFormatMarkdown) {
+			return ipcResponse{OK: false, Error: toSafetyError(safety.NewPolicyDenied("INVALID_EXTRACT_FORMAT", fmt.Sprintf("unsupported extract format %q (expected text or markdown)", in.Format)))}
 		}
 		sess, err := d.getSession(in.SessionID)
 		if err != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(err)}
 		}
-		res, eerr := sess.Extract(ctx)
+		res, eerr := sess.ExtractWithOptions(ctx, agent.ExtractOptions{Format: agent.ExtractFormat(fmtStr)})
 		if eerr != nil {
 			return ipcResponse{OK: false, Error: toSafetyError(eerr)}
 		}

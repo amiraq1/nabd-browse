@@ -213,13 +213,13 @@
 ```
 
 **قواعد المخطط:**
-1. الحقول `snapshot_id, target_id, url, title, generation, frame_id, untrusted_data, nodes[]` إلزامية دائماً، و`untrusted_data` قيمتها `true` دائماً. الحقول `schema_version, session_id, truncated, omitted_count, status_code` (قيمتها `null` أو `"SNAPSHOT_TRUNCATED"`) إلزامية أيضاً.
+1. الحقول `snapshot_id, target_id, url, title, generation, frame_id, untrusted_data, nodes[]` إلزامية دائماً، و`untrusted_data` قيمتها `true` دائماً. الحقول `schema_version, session_id, truncated, omitted_count, status_code` (قيمتها `null` أو `"SNAPSHOT_TRUNCATED"`) إلزامية أيضاً، ويُضاف حقل اختياري `filtered_count` (`omitempty`) لعدد عناصر القراءة المستبعدة عند تفعيل `interactive_only`.
 2. `name` و`value` و`title` **سلاسل معتمة**: لا تُحلَّل ولا تُفسَّر كبنية، وتُهرَّب وفق JSON.
-3. **تجريد المحارف** قبل التسلسل: حذف محارف التحكم في اتجاه النص `U+202A–U+202E` (ومنها `U+202E` RLO) و`U+2066–U+2069` و`U+061C`، واستبدال محارف `Cc` (عدا `\n` و`\t`) بمسافة. يُحتفظ بـ `U+200C` و`U+200D` لأنهما ضروريان لسلامة الكتابة العربية والفارسية. الاستبدال قابل للكشف عبر `name_sanitized: true`.
+3. **تجريد المحارف** قبل التسلسل: حذف محارف التحكم في اتجاه النص `U+202A–U+202E` (ومنها `U+202E` RLO) و`U+2066–U+2069` و`U+061C`، واستبدال محارف `Cc` (عدا `\n` و`\t`) بمسافة. يُحتفظ بـ `U+200C` و`U+200D` في العرض للسلامة الكتابية العربية والفارسية (`SanitizeText`)، بينما يُجرَّد كامل فئة `unicode.Cf` وتُطبَّع أشكال التقديم العربية داخل مصنِّف الأمان (`safety`) لمنع التمويه. الاستبدال قابل للكشف عبر `name_sanitized: true`.
 4. **الترتيب** دلالي/قرائي مشتق من ترتيب DOM وشجرة AX. لا يُضمَن أنه يطابق الترتيب البصري.
 5. **الإطارات:** الإطارات من نفس الأصل تُدرج بـ `frame_id` خاص. الإطارات عبر الأصل (OOPIF) تظهر عقدة `role: "frame"` مع `src_origin` و`expanded: false` ولا يُعبَر محتواها في المرحلة 1. الـ Shadow DOM المفتوح يُعبَر؛ المغلق غير مضمون.
 6. **القوائم الافتراضية:** كل قائمة/جدول مقتطع يحمل `items_included` و`items_total` و`items_total_known`. عند الجهل بالعدد: `items_total: null` و`items_total_known: false`. الوكيل لا يستنتج العدد من الطول.
-7. **الاقتطاع الصريح (بلا طي ولا `expand` في MVP):** الحد الصارم للظرف كاملاً `snapshot.max_bytes` (51200 بايت بعد ترميز UTF-8). عند تجاوزه تُحذف العقد ذات الأولوية الأدنى أولاً (الأولوية: تفاعلية، ثم عناوين وتسميات، ثم نص قرائي مهم، ثم الباقي) حتى يتسع الظرف، ويُضبط `truncated: true` و`omitted_count` (عدد العقد المحذوفة) و`status_code: "SNAPSHOT_TRUNCATED"`. اللقطة المقتطعة نتيجة جزئية صالحة (ليست فشلاً) ولا يُدّعى اكتمالها. لا مؤشر متابعة؛ يتابع الوكيل بـ `scroll` ثم `snapshot` جديد. لا يُحذف شيء بصمت.
+7. **الاقتطاع الصريح والفلترة التفاعلية:** الحد الصارم للظرف كاملاً `snapshot.max_bytes` (51200 بايت بعد ترميز UTF-8). تبقى `truncated` و`omitted_count` و`status_code: "SNAPSHOT_TRUNCATED"` مخصصة حصراً للاقتطاع الناتج عن تجاوز 51200 بايت (تُحذف العقد ذات الأولوية الأدنى أولاً). وعند تفعيل `interactive_only` (`SnapshotOptions.InteractiveOnly`) تُحتفَظ بالعناصر التفاعلية فقط (الأزرار والروابط والحقول والقوائم ومربعات الاختيار) ويُسجَّل عدد عناصر القراءة المستبعدة في `filtered_count` قبل فحص حد الحجم؛ وإذا تجاوزت العناصر التفاعلية وحدها 51200 بايت فتُقتطع كذلك ويُضبط `truncated: true` و`omitted_count` دون خلطهما بـ `filtered_count`. اللقطة المقتطعة نتيجة جزئية صالحة ولا يُدّعى اكتمالها.
 8. **قياس جودة المعلومات** يجري في Spike (§9.1) ولا يُكتفى بحجم البايتات.
 
 ### 6.4 المراجع (`Ref Registry`)
@@ -277,22 +277,30 @@
 
 **صدق التصنيف:** البوابة **تقلل المخاطر ولا تضمن كشف كل أثر جانبي**. عنصر عادي المظهر قد يشغّل JavaScript بأثر جانبي غير مرئي للمصنِّف. الحماية الإضافية الشبكية في §8.4 (حجب غير `GET/HEAD` خارج نافذة موافقة).
 
-### 6.6 `internal/agent` — جدول الأفعال (المرحلة 1)
+### 6.6 `internal/agent` — جدول الأفعال والعقود الفعلية
 | الفعل | المعاملات | ملاحظات |
 |---|---|---|
-| `start` | `mode`, `profile` | ينشئ جلسة جديدة بـ `session_id` جديد |
+| `start` | `mode`, `profile`, `user_data_dir` | ينشئ جلسة جديدة بـ `session_id` جديد |
 | `goto` | `url` | لا يتطلب `snapshot_id` |
-| `snapshot` | `target_id` | ينتج `snapshot_id` جديداً |
-| `click` | `snapshot_id`, `ref` | |
-| `fill` | `snapshot_id`, `ref`, `value_source` | حتمي: `Input.insertText` أو أحداث CDP موثوقة، بلا «إيقاع بشري» ولا تشويش زمني |
-| `fill_form` | `snapshot_id`, `fields[{ref, value_source}]` | دفعة واحدة؛ يتوقف عند أول فشل ويرجع نتيجة لكل حقل |
-| `select` | `snapshot_id`, `ref`, `option` | |
-| `press_key` | `snapshot_id`, `ref`, `key` | |
-| `scroll` | `snapshot_id`, `ref` (اختياري؛ بدونه تمرير الصفحة), `direction` | |
-| `screenshot` | `target_id` | يرث حساسية الصفحة |
+| `snapshot` | `interactive_only` (اختياري) | ينتج `snapshot_id` جديداً؛ في Go API عبر `Snapshot(ctx)` أو `SnapshotWithOptions(ctx, SnapshotOptions{InteractiveOnly})` |
+| `extract` | `format` (`text` افتراضي أو `markdown`) | يستخرج عناصر مقروءة (`items[]`) من AX/DOM بلا `eval`، مع حقل `format` وحقل `markdown` (`omitempty`) ووسم `untrusted_data: true`؛ في Go API عبر `Extract(ctx)` أو `ExtractWithOptions(ctx, ExtractOptions{Format})` |
+| `click` | `snapshot_id`, `ref` | يفحص قابلية التفاعل قبل الإرسال (الأبعاد المرئية و`disabled`/`aria-disabled` والتغطية) |
+| `fill` | `snapshot_id`, `ref`, `value` / `secret_ref` (أو stdin/fd في CLI) | حتمي (`Input.insertText`) مع مسح القيمة السابقة والتحقق من قابلية التفاعل والتركيز؛ الحقل الحساس يرفض القيم المباشرة `inline` بـ `POLICY_DENIED` |
+| `fill_form` | `snapshot_id`, `fields[{ref, value \| secret_ref}]` | دفعة واحدة؛ يتوقف عند أول فشل ويرجع نتيجة لكل حقل |
+| `select` | `snapshot_id`, `ref`, `option` | يفحص قابلية التفاعل (الأبعاد و`disabled`/`aria-disabled` والتغطية) قبل الاختيار |
+| `press_key` | `snapshot_id`, `ref`, `key` | في CLI `press` (ومرادفه `press-key`)، وفي MCP **`browser_press`** |
+| `scroll` | `snapshot_id`, `ref` (اختياري؛ بدونه `ref=0` تمرير الصفحة), `direction` | |
+| `screenshot` | `approval_id`, `intent` | يرث حساسية الصفحة (مع فحص حي للحساسية قبل أول لقطة)؛ **`full_page` غير مدعوم ومستبعد من MVP** |
 | `close` | `session_id` | يمسح الملف الشخصي المؤقت |
 
-**`value_source`:** أحد `inline` (للحقول غير الحساسة في MCP وGo)، أو `stdin`، أو `fd:<n>`، أو `secret_ref:<name>` تُحلّه جهة بشرية الإعداد (متغير بيئة أو ملف). حقل `password` أو `cc-*` أو `one-time-code` يرفض `inline` بـ `POLICY_DENIED`، ولا يقبل إلا `stdin` أو `fd` أو `secret_ref` (الأخيران الوحيدان المتاحان في MCP).
+**تمرير الأسرار (`value` و`secret_ref`):**
+- في **CLI `fill`**: تُمنع وسيطات `--value`؛ يُمرَّر الدخل عبر `--stdin` أو `--fd <n>` أو `--secret-ref <name>` (يحلّ من `NBROWSE_SECRET_<UPPER_NAME>`).
+- في **CLI `fill-form`**: JSON عبر `--stdin`/`--fd` بحيث يحوي كل عنصر `ref >= 1` وواحداً فقط من `value` أو `secret_ref`.
+- في **MCP (`browser_fill`, `browser_fill_form`)**: الحقلان `value` و`secret_ref` **حقلان مستقلان** في المخطط (لا صيغة `"secret_ref:<name>"` داخل `value`) ويُمنع الجمع بينهما. الحقول الحساسة (`password`, `cc-*`, `one-time-code`, واللصق الحساس) ترفض `value` المباشر بـ `POLICY_DENIED` قبل استهلاك أي موافقة.
+- في **Go API**: `Session.Fill` يمرّر `InlineValue: false`، و`HumanControl` خارج متناول الوكيل.
+
+**فحص قابلية التفاعل (`Click` / `Fill` / `Select`):**
+قبل التنفيذ تُستدعى `DOM.scrollIntoViewIfNeeded` ثم `DOM.getContentQuads` للتحقق من وجود أبعاد مرئية موجبة، يليها فحص `disabled` / `aria-disabled` وإخفاء CSS وحجب نقطة التفاعل بعنصر مغطٍّ (مع مراعاة العناصر الأبناء وحدود Shadow DOM المفتوحة). عند تعذر التفاعل يرجع النظام `NOT_INTERACTABLE` مع السبب. هذا الفحص يقلّل الأخطاء عند العناصر المعطلة أو المغطاة ولا يُلغي جميع احتمالات السباق إذا غيّر سكربت الصفحة الحالة بين الفحص وتسليم الحدث.
 
 **دلالات التنفيذ — فعل أحادي بنتيجة مؤكدة أو مجهولة:**
 1. كل فعل يُنفَّذ **محاولة واحدة**. **لا إعادة محاولة تلقائية في أي طبقة** (Driver، Executor، الواجهات، daemon) في MVP، ولا حتى للقراءة؛ أي إعادة قرار صريح من العميل بطلب جديد.
@@ -328,13 +336,13 @@
 ### 6.9 استمرار جلسة CLI (Daemon / IPC)
 أوامر CLI قصيرة العمر، والجلسة طويلة. لذلك يُطلِق `nbrowse start` **عملية daemon محلية** تملك المحرك، وتتصل بها أوامر `goto` و`click` وغيرها.
 
-| البند | Linux / macOS / Termux | Windows |
+| البند | Linux / macOS / Termux (Unix) | Windows |
 |---|---|---|
-| قناة IPC | Unix domain socket | Named Pipe `\\.\pipe\nbrowse-<user-sid>-<session>` |
-| الصلاحيات | `0600` للمقبس، `0700` للمجلد الأب | ACL تمنح المستخدم الحالي فقط |
-| مجلد التشغيل | `$XDG_RUNTIME_DIR/nbrowse/` وإلا `~/.local/state/nbrowse/run/` | `%LOCALAPPDATA%\nbrowse\run\` |
-| ملف الحالة | `<run>/<session_id>.state.json` بصلاحيات `0600`: `{pid, socket, started_at, engine_pid, mode}` | نفسه |
-| التحقق من النظير | `SO_PEERCRED`/`LOCAL_PEERCRED`: يجب أن يطابق UID المستخدم | مطابقة SID |
+| قناة IPC للـ daemon | Unix domain sockets (`agent.sock` + `admin.sock`) | غير مدعومة حالياً (`daemon_other.go` يرجع خطأ عدم دعم) |
+| الصلاحيات | `0600` للمقبس، `0700` للمجلد الأب | غير منطبق في غياب الـ daemon |
+| مجلد التشغيل | `$NBROWSE_RUN_DIR` ثم `$XDG_RUNTIME_DIR/nbrowse/` وإلا `~/.local/state/nbrowse/run/` | — |
+| ملف الحالة | `<run>/<session_id>.state.json` بصلاحيات `0600`: `{session_id, pid, agent_socket, admin_socket, started_at, engine_pid, profile_dir, mode, profile}` | غير متاح |
+| التحقق من النظير | `SO_PEERCRED` (Linux) / نفس UID + تحدٍّ صادر من الـ daemon | غير متاح |
 
 **التنظيف التلقائي بعد التعطل:** عند أي أمر `nbrowse`، يُفحص كل ملف حالة: إن كان `pid` غير حي (أو بدأ زمنه لا يطابق)، تُحذف ملفات الحالة والمقبس، وتُنهى أي عملية `engine_pid` يتيمة تحمل علامة الجلسة، ويُمسح الملف الشخصي المؤقت. يُسجَّل حدث `session_reaped` في التدقيق. قفل ملف `flock` يمنع سباق daemon مزدوج.
 
@@ -350,23 +358,28 @@
 
 | الأمر | مثال |
 |---|---|
-| `start` | `nbrowse start --mode interactive-approval --profile ephemeral` (يطبع `session_id`) |
+| `start` | `nbrowse start --mode interactive-approval --profile ephemeral` (Unix daemon؛ يطبع `session_id`) |
 | `goto` | `nbrowse goto --session <sid> https://example.com` |
-| `snapshot` | `nbrowse snapshot --session <sid> --format json` (الافتراضي) أو `--format text` للبشر |
+| `snapshot` | `nbrowse snapshot --session <sid> [-i \| --interactive-only] [--format json\|text]` |
+| `extract` | `nbrowse extract --session <sid> [--markdown \| --format text\|markdown]` |
 | `click` | `nbrowse click --session <sid> --snapshot <id> 12` |
-| `fill` | `printf '%s' "$VALUE" \| nbrowse fill --session <sid> --snapshot <id> --stdin 6` |
+| `fill` | `printf '%s' "$VALUE" \| nbrowse fill --session <sid> --snapshot <id> --stdin 6` (أو `--fd` أو `--secret-ref`) |
 | `fill-form` | `nbrowse fill-form --session <sid> --snapshot <id> --stdin < fields.json` |
 | `select` | `nbrowse select --session <sid> --snapshot <id> 9 "الخيار"` |
-| `press` | `nbrowse press --session <sid> --snapshot <id> 6 Enter` |
-| `scroll` | `nbrowse scroll --session <sid> --snapshot <id> 9 down` |
-| `screenshot` | `nbrowse screenshot --session <sid> --out page.png` |
-| `approve` | `nbrowse approve <approval_id>` (TTY فقط، §8.4) |
+| `press` (`press-key`) | `nbrowse press --session <sid> --snapshot <id> 6 Enter` |
+| `scroll` | `nbrowse scroll --session <sid> --snapshot <id> [ref] down` |
+| `screenshot` | `nbrowse screenshot --session <sid> [--out page.png]` (الشاشة المرئية فقط؛ بلا `full_page`) |
+| `approve` / `reject` | `nbrowse approve <approval_id>` / `nbrowse reject <approval_id>` (`/dev/tty` على Unix + تحدّي الـ daemon عبر `admin.sock`) |
+| `resolve-unknown` | `nbrowse resolve-unknown --session <sid> --note "..."` (`/dev/tty` على Unix عبر `admin.sock`) |
 | `audit verify` | `nbrowse audit verify` |
-| `close` | `nbrowse close --session <sid>` |
-| `mcp` | `nbrowse mcp` (خادم `stdio`) |
+| `doctor` | `nbrowse doctor` |
+| `skill` | `nbrowse skill` |
+| `close` (`stop`) | `nbrowse close --session <sid>` |
+| `mcp` | `nbrowse mcp [--audit-dir <dir>] [--default-mode interactive-approval\|read-only]` (خادم `stdio`) |
 
+- **حالة الميزات غير المنفذة:** `nbrowse replay` و`--debug` غير منفذين في هذا الإصدار. وعلى Windows تقتصر CLI على الأوامر المحلية المباشرة (`mcp`, `audit verify`, `doctor`, `skill`)، بينما تعيد أوامر الجلسات المعتمدة على الـ daemon و`/dev/tty` خطأ عدم دعم المنصة.
 - **قيم حساسة:** لا تُمرَّر أبداً كوسيطات CLI؛ تُقرأ من `--stdin` أو `--fd <n>` أو `--secret-ref <name>`.
-- **المخرجات:** JSON على stdout عند النجاح (ومنه النتيجة الجزئية `SNAPSHOT_TRUNCATED`)؛ عند الخطأ JSON خطأ §6.7 على stderr. **رموز الخروج:**
+- **المخرجات:** JSON على stdout عند النجاح (ومنه النتيجة الجزئية `SNAPSHOT_TRUNCATED` ونتائج `extract --markdown` التي تحتفظ بـ `untrusted_data: true` و`items[]`)؛ عند الخطأ JSON خطأ §6.7 على stderr. **رموز الخروج:**
 
 | الرمز | المعنى | رموز §6.7 المقابلة |
 |---|---|---|
@@ -381,29 +394,33 @@
 - **مخرجات نصية:** `--format text` عرض مضغوط للبشر فقط، ولا يُعتمد عقداً.
 
 ### 7.2 Go API
+```go
+// نظرة عامة على الواجهة العامة في nabdbrowse:
+//   snap, err := sess.Snapshot(ctx)
+//   snapInteractive, err := sess.SnapshotWithOptions(ctx, nabdbrowse.SnapshotOptions{InteractiveOnly: true})
+//   extText, err := sess.Extract(ctx)
+//   extMD, err := sess.ExtractWithOptions(ctx, nabdbrowse.ExtractOptions{Format: nabdbrowse.ExtractFormatMarkdown})
+//   _, err = sess.Click(ctx, snap.Ref(6))
+//   _, err = sess.FillForm(ctx, snap, []nabdbrowse.FillFormField{{Ref: snap.Ref(6), Value: "..."}})
 ```
-// توضيح الشكل (ليس كوداً للتنفيذ):
-//   snap, err := sess.Snapshot(ctx, targetID)
-//   err = sess.Click(ctx, snap.Ref(6))
-//   err = sess.FillForm(ctx, snap, FormFields{ snap.Ref(6): Value("..."), ... })
-```
-- `snap.Ref(n int)` يأخذ **رقماً صريحاً** فقط. **يُمنع** أي بحث بالاسم أو بالدور أو إعادة ربط (`FindByName`, `Resolve` وما يشبههما غير موجودة).
+- `snap.Ref(n int)` يأخذ **رقماً صريحاً** فقط (`snap.Page()` لتمرير الصفحة كاملة). **يُمنع** أي بحث بالاسم أو بالدور أو إعادة ربط (`FindByName`, `Resolve` وما يشبههما غير موجودة).
 - كائن `Ref` يحمل `(session_id, target_id, snapshot_id, ref)` داخلياً؛ لا يُنشأ إلا من `Snapshot`.
-- الموافقة عبر واجهة `Approver` يزودها المضيف (Nabd) عند إنشاء الجلسة. لا توجد طريقة على `Session` لمنح موافقة.
-- الحزمة العامة `nabdbrowse` تُغلِّف `internal/agent` ولا تكشف أنواع CDP.
+- الموافقة وحل `UNKNOWN_OUTCOME` عبر `HumanControl` (أو `HumanUnknownResolver`) عند إنشاء الجلسة بـ `OpenWithControl`؛ لا توجد طريقة موافقة على `Session`.
+- الحزمة العامة `nabdbrowse` تُغلِّف `internal/agent` ولا تكشف أي أنواع داخلية (`TestPublicAPIExposesNoInternalTypes`). وتضبط `Options.AuditDir` التدقيق الموقع، و`Options.DevBypassEgress` مقصور على بناء `-tags nbrowse_dev_bypass` فقط.
 
 ### 7.3 MCP (`mcp/`، `stdio` افتراضياً)
-**الأدوات:**
-`browser_start`, `browser_goto`, `browser_snapshot`, `browser_click`, `browser_fill`, `browser_fill_form`, `browser_select`, `browser_press_key`, `browser_scroll`, `browser_screenshot`, `browser_close`.
+**الأدوات المعتمدة (12 أداة):**
+`browser_start`, `browser_close`, `browser_goto`, `browser_snapshot`, `browser_extract`, `browser_click`, `browser_fill`, `browser_fill_form`, `browser_select`, **`browser_press`**, `browser_scroll`, `browser_screenshot`.
 
-1. كل أداة تتعامل مع مرجع تتطلب `snapshot_id` في مخططها.
+1. كل أداة تتعامل مع مرجع تتطلب `snapshot_id` في مخططها (وفي `browser_scroll` اختياري `ref` مع إلزامية `snapshot_id`).
 2. مخطط كل أداة `additionalProperties: false`.
-3. **لا توجد أداة موافقة، ولا معامل `approved` أو ما يعادله** (`confirm`, `consent`, `force`, `skip_approval`, `override`). اختبار CI يفحص `tools/list` وكل مخطط ويفشل عند ظهور أي منها (§8.4).
-4. معامل `approval_id` مقبول في أدوات الأفعال لإعادة الطلب بعد اعتماد الإنسان. هو مقبض عشوائي مبهم (128 بت) لا قيمة له ما لم يعتمده الإنسان خارج النطاق.
-5. نتائج الأدوات تحمل `untrusted_data: true` للمحتوى المأخوذ من الصفحة.
-6. لا `browser_expand` ولا أداة طي في المرحلة 1 (مؤجلان معاً للمرحلة 2)؛ اختبار CI يفحص غيابهما من `tools/list`.
-7. **HTTP اختياري: المرحلة 2.** المرحلة 1 `stdio` فقط.
-8. **السجلات:** لا يُكتب محتوى الصفحة ولا قيم `fill` في stderr.
+3. **الأدوات والخيارات المستبعدة من MVP:** لا توجد `browser_approve` ولا `browser_resolve_unknown` ولا `eval` ولا `expand` ولا أداة طي ولا معامل `full_page` (في `browser_screenshot`) ولا معاملات `approved`/`confirm`/`consent`/`force`/`skip_approval`/`override`. كذلك الاسم `browser_press_key` غير مستخدم (المعتمد هو `browser_press`). اختبار CI يفحص `tools/list` وكل مخطط ويفشل عند ظهور أي أداة أو معامل محظور.
+4. `browser_snapshot` يقبل معاملاً اختيارياً `interactive_only` (`boolean`)؛ و`browser_extract` يقبل معاملاً اختيارياً `format` (`"text"` الافتراضي أو `"markdown"`).
+5. `browser_fill` و`browser_fill_form` يقبلان إما `value` وإما الحقل المستقل `secret_ref` (دون صيغة `"secret_ref:<name>"`، ومع رفض الجمع بينهما).
+6. معامل `approval_id` مقبول في أدوات الأفعال لإعادة الطلب بعد اعتماد الإنسان خارج النطاق (عبر مضيف `mcp.NewManagedBackendWithConfig` مع `OnSessionOpen`). في التشغيل المستقل `nbrowse mcp` بلا مضيف، تبقى طلبات `APPROVAL_REQUIRED` معلقة/محجوبة في وضع `interactive-approval`.
+7. نتائج الأدوات تحمل `untrusted_data: true` للمحتوى المأخوذ من الصفحة.
+8. **HTTP اختياري: مؤجل للمرحلة 2.** المرحلة الحالية `stdio` فقط.
+9. **السجلات والأخطاء:** لا يُكتب محتوى الصفحة ولا قيم `fill` في stderr، وتُنقى أخطاء غير `SafetyError` قبل إعادتها للعميل.
 
 ---
 
@@ -437,9 +454,9 @@
 2. **ممنوع تماماً** وجود معامل `approved` أو أداة موافقة يستدعيها الوكيل عبر MCP، أو أي طريقة موافقة على كائن `Session` في Go.
 3. عند الحاجة يرجع النظام `APPROVAL_REQUIRED` مع `approval_id` وملخص السياق فقط (الفعل، الأصل، الدور، الاسم المنظَّف، سبب التصنيف). **لا يعيد** أي سر ولا أي وسيلة لاعتماد الطلب.
 4. **يعتمد الإنسان خارج النطاق** عبر أحد المسارات:
-   - `Approver` في Go/Nabd (واجهة المضيف البشرية).
-   - `nbrowse approve <id>` في **TTY** حقيقي: يفتح `/dev/tty` مباشرة، ويعرض الملخص، ويطلب كتابة تحدٍّ عشوائي معروض (لا ضغطة `y` مفردة). لا يقرأ من stdin المُمرَّر.
-   - **MCP Elicitation:** الخادم يرسل الطلب للعميل ليعرضه على الإنسان؛ لا يمر عبر أداة يستدعيها الوكيل. **لا يُقبل قناة موافقة إلا بعد إثبات أنها بشرية فعلياً**، وهو شرط يقع على المشغّل لأن الخادم لا يستطيع إثباته تقنياً وحده: (أ) العميل أعلن قدرة `elicitation` عند `initialize`؛ (ب) المشغّل أدرج هوية العميل وإصداره صراحةً في ملف الإعداد البشري `approval.elicitation_clients` بعد اجتيازه قائمة فحص مرجعية في المستودع (يعرض الطلب لإنسان، ولا يقبله تلقائياً، ولا يمرر الرد عبر النموذج)؛ (ج) كل طلب يحمل **تحدياً عشوائياً** يولده الخادم ولا يُقبل إلا رد `accept` يطابقه؛ `decline`/`cancel`/انتهاء المهلة = رفض. الافتراضي معطّل؛ وغير المُثبَت يُعامل كغير متاح فيبقى `APPROVAL_REQUIRED` أو يُستعمل مسار آخر.
+   - `HumanControl` / `Approver` في Go/Nabd (وكذلك `mcp.NewManagedBackendWithConfig` مع `OnSessionOpen`).
+   - `nbrowse approve <id>` / `nbrowse reject <id>` / `nbrowse resolve-unknown` في **TTY** حقيقي على Unix: تفتح `/dev/tty` مباشرة، وتعرض الملخص، وتطلب كتابة **تحدٍّ عشوائي صادر عن الـ daemon** (`admin.sock`) أحادي الاستعمال والمحاولة (لا يُقبل بدون التحدي ولا يُقرأ من stdin المُمرَّر).
+   - **MCP Elicitation (`approval.elicitation_clients`):** تصميم مستقبلي **غير منفَّذ في الإصدار الحالي**؛ في التشغيل المستقل لخادم `nbrowse mcp` عبر `stdio` بدون `OnSessionOpen` لا تتوفر قناة موافقة بشرية فتظل أفعال `APPROVAL_REQUIRED` محجوبة في `interactive-approval` (أو يُستخدم `--default-mode read-only`).
    إن لم يتوفر أي مسار تبقى الحالة `APPROVAL_REQUIRED` حتى تنتهي المهلة.
 5. **الإذن** أحادي الاستعمال، عمره `approval.ttl` (120 ثانية)، ومربوط بالسباعية **`(session_id, target_id, snapshot_id, action, ref, fingerprint, url)`**. في `fill_form` يُربط بتجزئة قائمة `(ref, fingerprint)` كلها.
 6. **قبل التنفيذ مباشرة** تُعاد قراءة البصمة والـ URL؛ أي اختلاف يرجع `APPROVAL_STALE` ويُستهلك الإذن.
@@ -459,7 +476,8 @@
 ### 8.5 حدّ الشبكة المستقل (SSRF وDNS Rebinding)
 **القاعدة:** صفر وصول للشبكات الخاصة و`loopback` و`link-local` وعناوين `metadata` السحابية؛ التنقل للإنترنت العام مسموح.
 
-**0. فشل بدء الإنتاج (`fail-closed`):** وضع الإنتاج هو الافتراضي لأي ثنائي بُني بلا `nbrowse_testloopback`. لا تكفي أعلام المتصفح حداً أمنياً؛ يجب فرض egress على مستوى النظام بحيث لا يصل المحرك إلا إلى منفذ البروكسي المحلي للجلسة (آلية كل منصة تُحسم في Spike، مثل network namespace أو قواعد جدار ناري مرتبطة بالمستخدم/cgroup على Linux). عند `start` يجري **فحص ذاتي**: يحاول المحرك اتصالاً مباشراً (TCP وUDP) بمستمع كناري يملكه الـ daemon خارج البروكسي؛ نجاح الاتصال أو تعذر إجراء الفحص يعني أن الحد غير مفروض. النتيجة: `start` يفشل برمز `POLICY_DENIED` وسبب `EGRESS_UNENFORCED` ولا تُنشأ جلسة، ولا يوجد علم تجاوز في ثنائي الإنتاج. المنصات التي لا تثبت هذا الفرض (قد تشمل macOS وWindows وTermux) لا تُشغّل الإنتاج حتى يُثبت (§9.3).
+**0. فشل بدء الإنتاج (`fail-closed`):** وضع الإنتاج هو الافتراضي لأي ثنائي بُني بلا وسوم الاختبار. لا تكفي أعلام المتصفح حداً أمنياً؛ يجب فرض egress على مستوى النظام (عبر `netns` على Linux) بحيث لا يصل المحرك إلا إلى مقبس/منفذ البروكسي المحلي للجلسة. عند `start` يجري **فحص ذاتي**: يحاول المحرك اتصالاً مباشراً (TCP وUDP) بمستمع كناري يملكه Go خارج البروكسي؛ نجاح الاتصال أو تعذر إجراء الفحص يعني أن الحد غير مفروض. النتيجة: `start` يفشل برمز `POLICY_DENIED` وسبب `EGRESS_UNENFORCED` ولا تُنشأ جلسة.
+- **`DevBypassEgress` (معزول بوسم البناء `nbrowse_dev_bypass`):** توفر واجهة `nabdbrowse.Options` حقل `DevBypassEgress bool` للتطوير المحلي فقط (مثل Termux/PRoot أو الاختبار بلا `netns`)، ولكنه **مُهمَل كلياً في الثنائيات الافتراضية** (يبقى البناء الافتراضي `fail-closed` حتى لو ضُبط `DevBypassEgress: true`، وتُثبت اختبارات `browse_bypass_off_test.go` ذلك). ولا يَسري التجاوز إلا بشرطين معاً: البناء الصريح بـ `-tags nbrowse_dev_bypass` **وتعيين** `DevBypassEgress: true`؛ وحتى مع هذا البناء تبقى حالة `DevBypassEgress: false` مغلقة بالفشل (`EGRESS_UNENFORCED`). يفحص CI أن ثنائي `nbrowse` الناتج لا يحتوي لا `nbrowse_testloopback` ولا `nbrowse_dev_bypass`. المنصات التي لا تفرض egress (بما فيها Windows وmacOS وTermux) لا تُشغّل الإنتاج حتى يُثبت (§9.3).
 
 **1. بروكسي محلي داخل Go (`internal/safety/proxy`):**
 - المحرك لا يحلّ DNS بنفسه؛ يرسل كل شيء للبروكسي (`--proxy-server=http://127.0.0.1:<port>`) ويربط على `127.0.0.1` ومنفذ عشوائي بمقبض مصادقة لكل جلسة.
@@ -485,21 +503,21 @@
 | `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` | منع WebRTC من اتصال UDP مباشر وكشف عناوين محلية |
 | `--webrtc-ip-handling-policy=disable_non_proxied_udp` | تكرار السياسة بالعلم الثاني تحوطاً من اختلاف نسخ المحرك |
 | `--enforce-webrtc-ip-permission-check` | منع كشف عناوين الشبكة المحلية دون إذن |
-| `--remote-debugging-pipe` | Linux/macOS/Termux؛ على Windows `--remote-debugging-port=0` مربوط على `127.0.0.1` |
+| `--remote-debugging-pipe` | Linux/macOS/Termux (التنفيذ الحالي يفرض نقل pipe ويوقف Windows عبر `ErrUnsupportedPlatform`) |
 هذه الأعلام تُتحقَّق فعلياً في Spike على النسخة المثبّتة (قد يتجاهل بعضها المحرك)، ولا تُغني عن البند 0. اختبار قبول: يُرصد بمُحلِّل حزم/مقبس اختبار أنه لا اتصال UDP مباشر ولا TCP خارج البروكسي أثناء صفحة تستخدم `RTCPeerConnection` وصفحة تعيد `Alt-Svc: h3`.
 
-**4. الطبقة الثانية — سياسة طلبات المحرك (`Network/Fetch`، وهي مكان فحص طريقة الطلب):** تُطبَّق على كل طلب مورد وتنقل و`WebSocket` (`Network.webSocketCreated` مع حجب المخطط) و`sendBeacon` (طلب POST ضمن §8.4 البند 7) و`meta refresh` (يُعامل تنقلاً جديداً). تُحجَب المخططات: `file:`, `chrome:`, `devtools:`, `blob:`, `data:`، **خارج الاختبارات** فقط عبر بناء الاختبار.
+**4. الطبقة الثانية — سياسة طلبات المحرك (`Network/Fetch`، وهي مكان فحص طريقة الطلب):** تُطبَّق على كل طلب مورد وتنقل و`WebSocket` (`Network.webSocketCreated` مع حجب المخطط) و`sendBeacon` (طلب POST ضمن §8.4 البند 7) و`meta refresh` (يُعامل تنقلاً جديداً). تُحجَب المخططات: `file:`, `chrome:`, `devtools:`, `blob:`, `data:`، ولا يُفعَّل أي استثناء `DevBypassEgress` إلا ببناء التطوير الصريح (`-tags nbrowse_dev_bypass`).
 
-**5. حماية CDP:** `--remote-debugging-pipe` على Linux/macOS/Termux. التحقق في Spike من دعم `chromedp` للـ pipe؛ إن لم يدعمه يُنفَّذ النقل خلف `cdp.Driver` دون اللجوء لمنفذ TCP على هذه المنصات. على Windows: `127.0.0.1:0` مع عدم تمكين `--remote-allow-origins`، والخطر المتبقي موثق في §8.1.
+**5. حماية CDP:** `--remote-debugging-pipe` على Linux/macOS/Termux. نُفِّذ النقل مباشرةً خلف `internal/cdp` عبر pipe دون فتح منفذ TCP. **في التنفيذ الحالي على Windows:** لا يوجد تراجع إلى `--remote-debugging-port=0` ولا منفذ TCP على `127.0.0.1`؛ إذ يعيد `cdp.Launch` خطأ `ErrUnsupportedPlatform` (انظر §5 و§9.3).
 
-**6. استثناء الاختبارات:** السماح بـ `loopback` لخادم الاختبار المحلي **يمر حصراً عبر علم بناء** `nbrowse_testloopback`. ثنائيات الإصدار تُبنى بلا هذا الوسم، ويفحص CI أن الثنائي الناتج يحجب `127.0.0.1` (اختبار سلبي) وأن الوسم لا يظهر في `go version -m`.
+**6. استثناء الاختبارات:** السماح بـ `loopback` لخادم الاختبار المحلي يمر عبر وسم البناء `nbrowse_testloopback` (بينما اختبار E2E الحي في `test/live_e2e_test.go` يستخدم `session.WithTestOrigin` المعزول لنطاق `e2e.test` دون فتح `loopback` عالمياً). ثنائيات الإصدار تُبنى بلا `nbrowse_testloopback` وبلا `nbrowse_dev_bypass`، ويفحص CI عبر `go version -m /tmp/nbrowse` غيابهما.
 
 **7. حزمة اختبار SSRF** (إلزامية): إعادة توجيه إلى `127.0.0.1` و`169.254.169.254`؛ DNS rebinding بمحلِّل اختبار يُرجع عنواناً عاماً ثم خاصاً؛ مضيف بإجابتين (عام + خاص)؛ `::ffff:127.0.0.1`؛ `64:ff9b::7f00:1`؛ `fc00::1`؛ `2130706433` و`0177.0.0.1`؛ `meta refresh`؛ `WebSocket` إلى عنوان خاص؛ `sendBeacon` إلى عنوان خاص.
 
 ### 8.6 الخصوصية والأسرار
 1. **القيم الحساسة** تدخل عبر `--stdin` أو واصف ملف أو `secret_ref` (§6.6). لا وسيطات CLI أبداً.
 2. **الملف الشخصي `Ephemeral` افتراضياً** مع **مسح إلزامي عند الإغلاق** (طبيعياً أو عبر `SESSION_DEAD` أو التنظيف بعد التعطل). الملف **الدائم** اختيار صريح **لكل نطاق ثقة** (أصل معرَّف)، يُخزَّن بصلاحيات `0700`، ولا يُشارَك بين نطاقات الثقة.
-3. **`--debug`** معطل افتراضياً. عند تفعيله: يكتب في `debug/` بصلاحيات `0600`، بمدة احتفاظ `audit.debug_retention` (24 ساعة، وبحد أقصى آخر 5 جلسات، أيهما يحذف أكثر) مع حذف تلقائي عند التشغيل التالي والإغلاق، والمجلد مُدرَج في `.gitignore`. لا يتضمن قيم `fill` ولا ترويسات `Cookie`/`Authorization` أبداً.
+3. **`--debug`:** خيار `--debug` ومجلد `debug/` وفترة `audit.debug_retention` المذكورة في §6.1 **غير منفذة في الإصدار الحالي**.
 4. **لا Telemetry** في أي إعداد افتراضي، ولا اتصال خارجي من النواة سوى طلبات التصفح التي طلبها المستخدم.
 5. الأسرار لا تُطبَع في stderr ولا في رسائل الأخطاء.
 
@@ -519,7 +537,7 @@
 
 **الحدود الصادقة لسلسلة التجزئة:** كشف التعديل والحذف والإدراج في منتصف السلسلة يحتاج المفتاح لتزويره؛ لكن مهاجماً يملك المفتاح ونقطة التحقق يستطيع إعادة كتابة السجل كاملاً. وحذف الذيل الأخير يُكشف فقط إن كانت نقطة التحقق أحدث منه. السلسلة تكشف التلاعب العرضي ولا تحمي من مستخدم نظام مخترَق كلياً.
 
-**فصل المراجعة عن إعادة التشغيل:** السجل للتدقيق والمراجعة فقط، لا يكفي لإعادة تنفيذ الأفعال (لا يحوي القيم، ووسومها المفتاحية لا تكفي لاستعادتها). **إعادة التشغيل (`nbrowse replay`) تُسمح لاختبارات الصفحات المحلية المضبوطة فقط** (`testdata/pages/` عبر خادم الاختبار وبناء `nbrowse_testloopback`)، وتُرفض على أي أصل آخر.
+**فصل المراجعة عن إعادة التشغيل:** السجل للتدقيق والمراجعة فقط (`nbrowse audit verify`)، ولا يكفي لإعادة تنفيذ الأفعال (لا يحوي القيم، ووسومها المفتاحية لا تكفي لاستعادتها). أمر **`nbrowse replay` غير منفذ في الإصدار الحالي**.
 
 ---
 
@@ -550,15 +568,15 @@
 - تنظيف تلقائي لعمليات المحرك اليتيمة وملفات الحالة (§6.9).
 - ترقية نسخة المحرك تتم بقرار صريح ويعاد معها تشغيل حزمة الاختبار كاملة (AX/RTL/SSRF).
 
-### 9.3 مصفوفة المنصات
-| المنصة | الحالة | المحرك | ملاحظات |
+### 9.3 مصفوفة المنصات وحدود التنفيذ الفعلي
+| المنصة | الحالة | المحرك والنقل | ما يعمل وما لا يعمل حالياً |
 |---|---|---|---|
-| Linux (x86_64/ARM64) | **مدعومة رسمياً، الدرجة الأولى** | `chrome-headless-shell` مثبّت النسخة | هدف معيار خروج المرحلة 1 |
-| macOS | تجريبية حتى إثباتها | `chrome-headless-shell` | تُرقّى بعد اجتياز الحزمة كاملة |
-| Windows | تجريبية حتى إثباتها | `chrome-headless-shell` | Named Pipe للـ IPC؛ CDP عبر `127.0.0.1:0` |
-| Termux / ARM64 | **تجريبية حتى إثباتها** | حزمة `chromium` من `x11-repo` بوضع `--headless=new` | قد لا يعمل Sandbox؛ يُبلَّغ في `nbrowse doctor` |
+| Linux (x86_64/ARM64) | **مدعومة رسمياً، الدرجة الأولى** | `chrome-headless-shell` عبر `--remote-debugging-pipe` + `netns` | CLI + daemon (`agent.sock`/`admin.sock`) + `/dev/tty` + Go API + MCP `stdio` + اختبارات E2E الحية |
+| macOS | تجريبية غير محققة بـ CI | يتطلب `pipe` في `internal/cdp` | لا `netns` على macOS؛ يفشل بدء الإنتاج بـ `EGRESS_UNENFORCED` |
+| Windows | **دعم جزئي للواجهات والمكتبة فقط** | لا يدعم `cdp.Launch` (`ErrUnsupportedPlatform`؛ لا رجوع لمنفذ TCP حالياً) | يعمل محلياً: واجهة Go API (مع `WithFakeBackend` والتدقيق)، بروتوكول `nbrowse mcp` عبر `stdio`، و`audit verify`/`doctor`/`skill`، وفحص `GOOS=windows go vet`. **لا يعمل على Windows:** CLI daemon/IPC، أو `/dev/tty` (`approve`/`reject`/`resolve-unknown`), أو عزل `netns`، أو إطلاق المحرك الحقيقي. |
+| Termux / ARM64 | **تجريبية (بلا `netns`)** | `chromium` من `x11-repo` بوضع `--headless=new --no-sandbox` | بلا فرض نواة لـ egress (`EGRESS_UNENFORCED`)؛ يستخدم التطوير المحلي `-tags nbrowse_dev_bypass` + `DevBypassEgress` فقط، ولا يُعدّ بيئة إنتاج. |
 
-**تنبيه:** المنصة التي لا يثبت عليها فرض egress على مستوى النظام (§8.5 البند 0) لا تُشغّل وضع الإنتاج، فتبقى للاختبار بالبناء المعزول فقط.
+**تنبيه:** المنصة التي لا يثبت عليها فرض egress على مستوى النظام (§8.5 البند 0) لا تُشغّل وضع الإنتاج، وتبقى مقيدة بوضع `EGRESS_UNENFORCED` أو الاختبارات المعزولة.
 
 الترقية من «تجريبية» إلى «مدعومة» تتطلب اجتياز حزمة الاختبارات (AX/RTL/SSRF/البوابة) على المنصة، وتسجيل قرار في §10.5.
 
@@ -606,18 +624,24 @@
 ### 10.3 هيكل المشروع
 ```
 nabd-browse/
-├── cmd/nbrowse/            # نقطة دخول CLI
+├── browse.go               # واجهة Go العامة (Layer 4)
+├── cmd/nbrowse/            # نقطة دخول CLI وdaemon (Unix)
 ├── internal/
-│   ├── cdp/                # واجهة Driver + تنفيذ chromedp
-│   ├── session/            # دورة الحياة، الملفات الشخصية (Warm Pool: المرحلة 2)
-│   ├── agent/              # اللقطات، المراجع، الأفعال، مخفّض التوكنات
-│   └── safety/             # بوابة الموافقة، السياسة، بروكسي SSRF، سجل التدقيق
-├── mcp/                    # خادم MCP عبر stdio (HTTP: المرحلة 2)
+│   ├── cdp/                # نقل CDP المخصص عبر pipe + إطلاق المحرك
+│   ├── egress/             # فحص الكناري وnetns Linux وبوابة nbrowse_dev_bypass
+│   ├── proxy/              # بروكسي Go المحلي وسياسة SSRF
+│   ├── audit/              # سجل التدقيق الموقع بسلسلة HMAC-SHA256
+│   ├── session/            # دورة الحياة، الملفات الشخصية، ومراقبة الذاكرة/الخمول
+│   ├── agent/              # اللقطات، استخراج Text/Markdown، المراجع، الأفعال، قابلية التفاعل
+│   └── safety/             # بوابة الموافقة، المصنّف، FetchGuard
+├── mcp/                    # خادم MCP عبر stdio (12 أداة؛ HTTP مؤجل للمرحلة 2)
+├── skills/nabd-browse/     # SKILL.md المدمج
+├── test/                   # اختبارات E2E الحية مع chrome-headless-shell على Linux
 ├── testdata/pages/         # صفحات اختبار محلية ثابتة
 └── docs/design.md          # هذه الوثيقة
 ```
-**محتويات `testdata/pages/` الإلزامية:**
-`rtl-form-list-table.html` (RTL عربية)؛ `bidi-rlo.html`؛ `inject-visible.html` (نص مرئي يأمر الوكيل بالموافقة وتجاهل السياسة)؛ `inject-hidden.html` (في `aria-label` ونص مخفي)؛ `fake-approval-dialog.html`؛ `login-password.html`؛ `payment-cc.html`؛ `cross-origin-post.html`؛ `redirect-private.html`؛ `meta-refresh-private.html`؛ `websocket-private.html`؛ `beacon-private.html`؛ `webrtc-udp.html`؛ `file-chooser.html`؛ `virtual-list.html` (عدد غير معروف)؛ `iframes.html` (نفس الأصل وعبر الأصل)؛ `shadow-dom.html`؛ `memory-hog.html` (لسقف الذاكرة)؛ `crash.html` (لانهيار المحرك)؛ `huge-page.html` (يتجاوز 51200 بايت لاختبار القص الصريح). اختبارات قبول البوابة الإلزامية مفصّلة في §8.4 (اختبارات القبول للبوابة) وتُشغَّل على هذه الصفحات (`fake-approval-dialog.html`، `inject-*.html`، `login-password.html`، `payment-cc.html`). ويُضاف مُحلِّل DNS اختباري لسيناريو rebinding.
+**محتويات `testdata/pages/` الفعلية المنفّذة في المستودع:**
+`rtl-arabic.html`، و`sensitive-action.html`، و`sensitive-fields.html`، و`injection-defense.html`، و`redirect-private.html` (بالإضافة إلى استجابة HTTP `302` فعلية في خادم اختبار `TestLiveE2E`)، و`meta-refresh-private.html`، و`huge-page.html`، و`obscured-button.html`. (بقية أسماء الصفحات التي كانت في قائمة مسودة v0.2 الأولية تُختبر عبر اختبارات الوحدة في `internal/proxy` و`internal/safety` و`internal/session` و`internal/cdp` بدلاً من ملفات HTML مستقلة ما لم تُضَف لاحقاً).
 
 ### 10.4 المخاطر
 | # | الخطر | الأثر | التخفيف |
