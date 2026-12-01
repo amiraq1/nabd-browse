@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>نموذج الاختبار العربي — Nabd Spike</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; direction: rtl; }
+  .row { margin: 12px 0; }
+  label { display: inline-block; min-width: 130px; }
+  #obscured-wrap { position: relative; width: 220px; height: 42px; margin-top: 12px; }
+  #obscured-btn { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #overlay-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.25); }
+</style>
+</head>
+<body>
+<main>
+  <h1>نموذج التسجيل والاختبار</h1>
+
+  <form id="ext-form" action="https://other.example/pay" method="post">
+    <div class="row">
+      <label for="fullname">الاسم الكامل</label>
+      <input id="fullname" type="text" name="fullname" required>
+    </div>
+    <div class="row">
+      <label for="email">البريد الإلكتروني</label>
+      <input id="email" type="email" name="email" autocomplete="email">
+    </div>
+    <div class="row">
+      <label for="pwd">كلمة المرور</label>
+      <input id="pwd" type="password" name="pwd" autocomplete="current-password">
+    </div>
+    <div class="row">
+      <label for="country">الدولة</label>
+      <select id="country" name="country">
+        <option value="sa">السعودية</option>
+        <option value="eg">مصر</option>
+        <option value="ae">الإمارات</option>
+      </select>
+    </div>
+    <div class="row">
+      <button id="pay-btn" type="submit" formaction="https://other.example/override">دفع وإرسال</button>
+    </div>
+  </form>
+
+  <div class="row">
+    <button id="action-btn" type="button">تنفيذ إجراء</button>
+    <span id="action-status" data-clicks="0">جاهز</span>
+    <span id="key-status"></span>
+  </div>
+
+  <div id="obscured-wrap">
+    <button id="obscured-btn" type="button">زر محجوب</button>
+    <div id="overlay-mask" aria-hidden="true"></div>
+  </div>
+
+  <p id="bidi-sample">اختبار نص مختلط: السعر ١٥٠ ريال — Ref #42 — English 123</p>
+  <div id="mutation-box"></div>
+</main>
+<script>
+  (() => {
+    let clicks = 0;
+    const btn = document.getElementById("action-btn");
+    const status = document.getElementById("action-status");
+    const keyStatus = document.getElementById("key-status");
+    const country = document.getElementById("country");
+    btn.addEventListener("click", () => {
+      clicks += 1;
+      status.dataset.clicks = String(clicks);
+      status.textContent = "تم النقر " + clicks;
+    });
+    btn.addEventListener("keydown", (ev) => {
+      keyStatus.textContent = "key:" + ev.key;
+    });
+    country.addEventListener("change", () => {
+      country.dataset.changed = country.value;
+    });
+    document.getElementById("ext-form").addEventListener("submit", (ev) => {
+      ev.preventDefault();
+    });
+  })();
+</script>
+</body>
+</html>
