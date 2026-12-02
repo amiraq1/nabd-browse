@@ -1,0 +1,52 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_a_env.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T16:56:55Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== UNAME ===
+Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OS-RELEASE ===
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+VERSION_ID="24.04"
+VERSION="24.04.5 LTS (Noble Numbat)"
+VERSION_CODENAME=noble
+ID=ubuntu
+ID_LIKE=debian
+HOME_URL="https://www.ubuntu.com/"
+SUPPORT_URL="https://help.ubuntu.com/"
+BUG_REPORT_URL="https://bugs.launchpad.net/ubuntu/"
+PRIVACY_POLICY_URL="https://www.ubuntu.com/legal/terms-and-policies/privacy-policy"
+UBUNTU_CODENAME=noble
+LOGO=ubuntu-logo
+=== LIBC ===
+ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39
+=== CPU / RAM ===
+nproc=12
+               total        used        free      shared  buff/cache   available
+Mem:           3.7Gi       512Mi       2.4Gi       4.1Mi       852Mi       3.2Gi
+Swap:          1.0Gi          0B       1.0Gi
+=== GO ===
+go version go1.27.0 linux/amd64
+=== TERMUX / PROOT / WSL ===
+termux_bin=no
+proot=no
+wsl=yes
+=== TOOLS ===
+strace=MISSING
+unshare=/usr/bin/unshare
+nft=MISSING
+iptables=MISSING
+ss=/usr/bin/ss
+google-chrome=/usr/bin/google-chrome
+chrome-headless-shell=MISSING
+chromium=MISSING
+chromium-browser=MISSING
+lightpanda=MISSING
+google_chrome_version=Google Chrome 158.0.8127.88 
+netns_unshare=OK
+
+=== END ===
+EXIT_CODE=0

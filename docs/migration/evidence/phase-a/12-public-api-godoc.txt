@@ -1,0 +1,393 @@
+COMMAND: go doc -all .
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:09:45Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+package nabdbrowse // import "github.com/amiraq1/nabd-browse"
+
+Package nabdbrowse provides the public Go API for Nabd Browse (docs/design.md
+§7.2).
+
+It wraps internal/agent without exposing any internal/cdp or internal/session
+types. Approval and UNKNOWN_OUTCOME resolution live exclusively on HumanControl
+(or a host-supplied HumanUnknownResolver) and never on Session itself.
+
+FUNCTIONS
+
+func OpenWithControl(ctx context.Context, opts Options) (*Session, *HumanControl, error)
+    OpenWithControl starts a guarded browser session and returns its separate
+    out-of-band HumanControl handle.
+
+func SkillMarkdown() string
+    SkillMarkdown returns the single-source embedded skill guide from
+    skills/nabd-browse/SKILL.md.
+
+
+TYPES
+
+type ActionResult struct {
+	OK         bool   `json:"ok"`
+	Generation uint64 `json:"generation"`
+	Settled    bool   `json:"settled"`
+}
+    ActionResult is returned by single mutating actions.
+
+type ApprovalSummary struct {
+	Action      string    `json:"action"`
+	Origin      string    `json:"origin,omitempty"`
+	Role        string    `json:"role,omitempty"`
+	Name        string    `json:"name,omitempty"`
+	Reasons     []string  `json:"reasons,omitempty"`
+	AgentIntent string    `json:"agent_intent,omitempty"`
+	ExpiresAt   time.Time `json:"expires_at"`
+}
+    ApprovalSummary describes a pending out-of-band human approval.
+
+type CallOption func(*callCfg)
+    CallOption configures optional call parameters such as ApprovalID and
+    Intent.
+
+func WithApprovalID(id string) CallOption
+    WithApprovalID attaches a human-approved approval_id to the retry request.
+
+func WithIntent(intent string) CallOption
+    WithIntent attaches an agent intent claim (treated as untrusted metadata in
+    audits).
+
+type CustomPolicy struct {
+	ActionOverrides  map[string]DecisionLevel
+	SensitiveOrigins []string
+	ExtraKeywords    []string
+}
+    CustomPolicy narrows permissions without ever relaxing hard security blocks.
+
+type DecisionLevel string
+    DecisionLevel is a policy tier for CustomPolicy overrides.
+
+const (
+	DecisionAllow   DecisionLevel = DecisionLevel(safety.DecisionAllow)
+	DecisionApprove DecisionLevel = DecisionLevel(safety.DecisionApprove)
+	DecisionDeny    DecisionLevel = DecisionLevel(safety.DecisionDeny)
+)
+type Error struct {
+	Code      ErrorCode      `json:"code"`
+	Message   string         `json:"message"`
+	Reason    string         `json:"reason,omitempty"`
+	Retryable bool           `json:"retryable"`
+	NextStep  string         `json:"next_step"`
+	Details   map[string]any `json:"details,omitempty"`
+}
+    Error is the public structured error returned across the API (docs/design.md
+    §6.7).
+
+func (e *Error) Error() string
+
+type ErrorCode string
+    ErrorCode enumerates structured error codes from docs/design.md §6.7.
+
+const (
+	ErrCodeStaleRef          ErrorCode = ErrorCode(safety.ErrCodeStaleRef)
+	ErrCodeSessionDead       ErrorCode = ErrorCode(safety.ErrCodeSessionDead)
+	ErrCodePolicyDenied      ErrorCode = ErrorCode(safety.ErrCodePolicyDenied)
+	ErrCodeApprovalRequired  ErrorCode = ErrorCode(safety.ErrCodeApprovalRequired)
+	ErrCodeApprovalStale     ErrorCode = ErrorCode(safety.ErrCodeApprovalStale)
+	ErrCodeSSRFBlocked       ErrorCode = ErrorCode(safety.ErrCodeSSRFBlocked)
+	ErrCodeNavTimeout        ErrorCode = ErrorCode(safety.ErrCodeNavTimeout)
+	ErrCodeSnapshotTruncated ErrorCode = ErrorCode(safety.ErrCodeSnapshotTruncated)
+	ErrCodeNotInteractable   ErrorCode = ErrorCode(safety.ErrCodeNotInteractable)
+	ErrCodeUnknownOutcome    ErrorCode = ErrorCode(safety.ErrCodeUnknownOutcome)
+)
+type ExtractFormat string
+    ExtractFormat selects the output format for Session.ExtractWithOptions.
+
+const (
+	ExtractFormatText     ExtractFormat = ExtractFormat(agent.ExtractFormatText)
+	ExtractFormatMarkdown ExtractFormat = ExtractFormat(agent.ExtractFormatMarkdown)
+)
+type ExtractItem struct {
+	Ref      int    `json:"ref"`
+	Role     string `json:"role"`
+	Name     string `json:"name,omitempty"`
+	Value    string `json:"value,omitempty"`
+	Redacted bool   `json:"redacted,omitempty"`
+}
+    ExtractItem is one sanitized readable item returned by Extract.
+
+type ExtractOptions struct {
+	Format ExtractFormat `json:"format,omitempty"`
+}
+    ExtractOptions configures Session.ExtractWithOptions.
+
+type ExtractResult struct {
+	URL           string        `json:"url"`
+	Title         string        `json:"title"`
+	Generation    uint64        `json:"generation"`
+	UntrustedData bool          `json:"untrusted_data"`
+	Format        string        `json:"format"`
+	Markdown      string        `json:"markdown,omitempty"`
+	Items         []ExtractItem `json:"items"`
+}
+    ExtractResult is returned by Extract and ExtractWithOptions.
+
+type FillFieldResult struct {
+	Ref    int    `json:"ref"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+}
+    FillFieldResult reports one field's outcome in FillForm.
+
+type FillFormField struct {
+	Ref   Ref
+	Value string `json:"-"`
+}
+    FillFormField binds a snapshot Ref to its input value (never logged).
+
+type FillFormResult struct {
+	OK             bool              `json:"ok"`
+	PartialFailure bool              `json:"partial_failure,omitempty"`
+	Generation     uint64            `json:"generation"`
+	Settled        bool              `json:"settled"`
+	Results        []FillFieldResult `json:"results"`
+	Snapshot       *Snapshot         `json:"snapshot,omitempty"`
+}
+    FillFormResult is returned by FillForm.
+
+type GotoResult struct {
+	URL           string `json:"url"`
+	Title         string `json:"title"`
+	Generation    uint64 `json:"generation"`
+	UntrustedData bool   `json:"untrusted_data"`
+}
+    GotoResult is returned by Goto.
+
+type HumanControl struct {
+	// Has unexported fields.
+}
+    HumanControl is the out-of-band human decision interface (docs/design.md
+    §7.2, §8.4). Session deliberately exposes no Approve/Reject methods.
+
+func (h *HumanControl) Approve(id string) error
+    Approve grants a pending human approval by ID.
+
+func (h *HumanControl) Inspect(id string) (ApprovalSummary, bool)
+    Inspect returns the verified context summary for an approval ID.
+
+func (h *HumanControl) Reject(id string) error
+    Reject denies a pending human approval by ID.
+
+func (h *HumanControl) ResolveUnknownOutcome(res UnknownResolution) error
+    ResolveUnknownOutcome explicitly lifts the UNKNOWN_OUTCOME lock on behalf of
+    a human operator.
+
+type HumanUnknownResolver interface {
+	ConfirmUnknownOutcome(ctx context.Context, sessionID string, note string) (UnknownResolution, error)
+}
+    HumanUnknownResolver is an optional host-provided human confirmation
+    channel used when Session.ResolveUnknownOutcome is invoked. If omitted,
+    callers must resolve UNKNOWN_OUTCOME through the out-of-band HumanControl
+    handle directly.
+
+type Mode string
+    Mode is the session safety operating mode (docs/design.md §6.5).
+
+const (
+	ModeReadOnly            Mode = Mode(safety.ModeReadOnly)
+	ModeInteractiveApproval Mode = Mode(safety.ModeInteractiveApproval)
+	ModeCustom              Mode = Mode(safety.ModeCustom)
+)
+type Options struct {
+	Mode        Mode
+	ProfileMode ProfileMode
+	UserDataDir string
+
+	// AuditDir, AuditCheckpointPath, and AuditKeysPath optionally enable signed
+	// HMAC audit logging for the session (docs/design.md §8.7). On POSIX, parent
+	// directories must have 0700 permissions and checkpoint/keys paths must reside
+	// outside AuditDir; when omitted while AuditDir is set, sibling files next to
+	// AuditDir are used.
+	AuditDir            string
+	AuditCheckpointPath string
+	AuditKeysPath       string
+
+	IdleTimeout      time.Duration
+	MemoryLimitBytes int64
+	ExecPath         string
+	NoSandbox        bool
+	EnginePrefix     []string
+	ExtraArgs        []string
+	// DevBypassEgress requests bypassing an unenforced egress canary check for
+	// local development (e.g. Termux/PRoot). It only has effect when built with
+	// -tags nbrowse_dev_bypass; default production builds remain fail-closed.
+	DevBypassEgress  bool
+	CustomPolicy     *CustomPolicy
+	ApprovalTTL      time.Duration
+	SnapshotMaxBytes int
+	DOMQuiet         time.Duration
+	DOMQuietCeiling  time.Duration
+	Now              func() time.Time
+	UnknownResolver  HumanUnknownResolver
+	OnHumanControl   func(*HumanControl)
+	// Has unexported fields.
+}
+    Options configures Open and OpenWithControl.
+
+type ProfileMode string
+    ProfileMode selects ephemeral vs persistent browser storage (docs/design.md
+    §8.6).
+
+const (
+	ProfileEphemeral  ProfileMode = ProfileMode(agent.ProfileEphemeral)
+	ProfilePersistent ProfileMode = ProfileMode(agent.ProfilePersistent)
+)
+type Ref struct {
+	// Has unexported fields.
+}
+    Ref is an opaque numeric element handle bound to a specific Snapshot.
+    It can only be obtained via Snapshot.Ref(n) or Snapshot.Page().
+
+func (r Ref) Number() int
+    Number returns the numeric reference ID.
+
+func (r Ref) SnapshotID() string
+    SnapshotID returns the bound snapshot ID.
+
+type ScreenshotResult struct {
+	PNG           []byte `json:"png"`
+	MimeType      string `json:"mime_type"`
+	UntrustedData bool   `json:"untrusted_data"`
+}
+    ScreenshotResult is returned by Screenshot.
+
+type Session struct {
+	// Has unexported fields.
+}
+    Session represents a single browser session without approval privileges.
+
+func Open(ctx context.Context, opts Options) (*Session, error)
+    Open starts a guarded browser session. Use Options.OnHumanControl (or
+    OpenWithControl) to wire out-of-band human approval handling.
+
+func (s *Session) Click(ctx context.Context, ref Ref, opts ...CallOption) (*ActionResult, error)
+    Click clicks the element referenced by ref.
+
+func (s *Session) Close() error
+    Close terminates the session, closes any session-managed audit log,
+    and cleans up ephemeral state idempotently.
+
+func (s *Session) Extract(ctx context.Context) (*ExtractResult, error)
+    Extract returns sanitized readable items from the current page without JS
+    evaluation.
+
+func (s *Session) ExtractWithOptions(ctx context.Context, opts ExtractOptions) (*ExtractResult, error)
+    ExtractWithOptions returns sanitized readable items (and optional Markdown)
+    from the current page without JS evaluation.
+
+func (s *Session) Fill(ctx context.Context, ref Ref, value string, opts ...CallOption) (*ActionResult, error)
+    Fill deterministically inserts value into the element referenced by ref.
+
+func (s *Session) FillForm(ctx context.Context, snap *Snapshot, fields []FillFormField, opts ...CallOption) (*FillFormResult, error)
+    FillForm fills multiple fields within one snapshot atomically against ref
+    staleness.
+
+func (s *Session) Generation() uint64
+    Generation returns the current page generation counter.
+
+func (s *Session) Goto(ctx context.Context, rawURL string, opts ...CallOption) (*GotoResult, error)
+    Goto navigates to rawURL.
+
+func (s *Session) ID() string
+    ID returns the session ID.
+
+func (s *Session) Mode() Mode
+    Mode returns the operating mode.
+
+func (s *Session) PressKey(ctx context.Context, ref Ref, key string, opts ...CallOption) (*ActionResult, error)
+    PressKey dispatches key to the element referenced by ref.
+
+func (s *Session) ResolveUnknownOutcome(ctx context.Context, note string) error
+    ResolveUnknownOutcome requests human confirmation via
+    Options.UnknownResolver to lift an UNKNOWN_OUTCOME mutation lock. Fails
+    closed with POLICY_DENIED if no trusted HumanUnknownResolver was configured;
+    callers without one must resolve via the out-of-band HumanControl handle
+    directly.
+
+func (s *Session) Screenshot(ctx context.Context, opts ...CallOption) (*ScreenshotResult, error)
+    Screenshot captures a PNG screenshot. Sensitivity is inherited from the
+    page.
+
+func (s *Session) Scroll(ctx context.Context, ref Ref, direction string, opts ...CallOption) (*ActionResult, error)
+    Scroll scrolls an element reference (from snap.Ref(n)) or the whole page
+    (snap.Page()).
+
+func (s *Session) Select(ctx context.Context, ref Ref, option string, opts ...CallOption) (*ActionResult, error)
+    Select chooses option on the element referenced by ref.
+
+func (s *Session) Snapshot(ctx context.Context) (*Snapshot, error)
+    Snapshot captures and returns a sanitized JSON AX snapshot.
+
+func (s *Session) SnapshotWithOptions(ctx context.Context, opts SnapshotOptions) (*Snapshot, error)
+    SnapshotWithOptions captures a sanitized JSON AX snapshot configured by
+    opts.
+
+func (s *Session) TargetID() string
+    TargetID returns the primary target ID.
+
+type Snapshot struct {
+	SchemaVersion int            `json:"schema_version"`
+	SessionID     string         `json:"session_id"`
+	TargetID      string         `json:"target_id"`
+	SnapshotID    string         `json:"snapshot_id"`
+	Generation    uint64         `json:"generation"`
+	FrameID       string         `json:"frame_id"`
+	URL           string         `json:"url"`
+	Title         string         `json:"title"`
+	UntrustedData bool           `json:"untrusted_data"`
+	Truncated     bool           `json:"truncated"`
+	OmittedCount  int            `json:"omitted_count"`
+	FilteredCount int            `json:"filtered_count,omitempty"`
+	StatusCode    *string        `json:"status_code"`
+	Nodes         []SnapshotNode `json:"nodes"`
+}
+    Snapshot is the strict JSON accessibility snapshot contract.
+
+func (s *Snapshot) Page() Ref
+    Page returns a snapshot-bound reference targeting the whole page for Scroll.
+
+func (s *Snapshot) Ref(n int) Ref
+    Ref returns an explicit numeric reference bound to this snapshot. Name-based
+    lookup is intentionally disallowed (docs/design.md §7.2).
+
+type SnapshotNode struct {
+	Ref             int      `json:"ref"`
+	Role            string   `json:"role"`
+	Name            string   `json:"name"`
+	NameSanitized   bool     `json:"name_sanitized,omitempty"`
+	NameTruncated   bool     `json:"name_truncated,omitempty"`
+	Value           string   `json:"value,omitempty"`
+	Redacted        bool     `json:"redacted,omitempty"`
+	States          []string `json:"states,omitempty"`
+	Depth           int      `json:"depth"`
+	FrameID         string   `json:"frame_id"`
+	ItemsTotal      *int     `json:"items_total,omitempty"`
+	ItemsTotalKnown *bool    `json:"items_total_known,omitempty"`
+	ItemsIncluded   *int     `json:"items_included,omitempty"`
+}
+    SnapshotNode is a semantic node in Snapshot.
+
+type SnapshotOptions struct {
+	InteractiveOnly bool `json:"interactive_only,omitempty"`
+}
+    SnapshotOptions configures Session.SnapshotWithOptions.
+
+type UnknownResolution struct {
+	ResolvedBy string `json:"resolved_by"`
+	Note       string `json:"note"`
+}
+    UnknownResolution describes an explicit human decision lifting
+    UNKNOWN_OUTCOME.
+
+
+=== END ===
+EXIT_CODE=0

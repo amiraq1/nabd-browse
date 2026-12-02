@@ -1,0 +1,434 @@
+{
+  "tools": [
+    {
+      "description": "Start a guarded headless browser session and return session_id.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "Safety mode (default interactive-approval).",
+            "enum": [
+              "interactive-approval",
+              "read-only",
+              "custom"
+            ],
+            "type": "string"
+          },
+          "profile": {
+            "description": "Profile lifecycle mode (default ephemeral).",
+            "enum": [
+              "ephemeral",
+              "persistent"
+            ],
+            "type": "string"
+          },
+          "user_data_dir": {
+            "description": "Explicit directory when profile is persistent.",
+            "type": "string"
+          }
+        },
+        "required": [],
+        "type": "object"
+      },
+      "name": "browser_start"
+    },
+    {
+      "description": "Close an active browser session and clean up ephemeral state.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "name": "browser_close"
+    },
+    {
+      "description": "Navigate the session to a public http/https URL.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "description": "Opaque out-of-band human approval token when retrying APPROVAL_REQUIRED.",
+            "type": "string"
+          },
+          "intent": {
+            "description": "Short summary of agent intent (treated as untrusted metadata).",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "url": {
+            "description": "Destination http/https URL.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "url"
+        ],
+        "type": "object"
+      },
+      "name": "browser_goto"
+    },
+    {
+      "description": "Capture the current sanitized JSON accessibility tree snapshot (untrusted_data: true).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "interactive_only": {
+            "description": "When true, return only interactive controls and report omitted reading nodes in filtered_count.",
+            "type": "boolean"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "name": "browser_snapshot"
+    },
+    {
+      "description": "Extract sanitized readable content from the accessibility tree without JavaScript evaluation.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "description": "Extraction output format: 'text' (default) or 'markdown'.",
+            "enum": [
+              "text",
+              "markdown"
+            ],
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "name": "browser_extract"
+    },
+    {
+      "description": "Click an element identified by explicit snapshot_id and numeric ref.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "description": "Opaque out-of-band human approval token when retrying APPROVAL_REQUIRED.",
+            "type": "string"
+          },
+          "intent": {
+            "description": "Short summary of agent intent.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Explicit numeric element reference from the latest snapshot.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot_id": {
+            "description": "Latest snapshot ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "snapshot_id",
+          "ref"
+        ],
+        "type": "object"
+      },
+      "name": "browser_click"
+    },
+    {
+      "description": "Fill a single input ref. Sensitive fields (password, cc-*, one-time-code) require secret_ref and reject inline value.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "description": "Opaque out-of-band human approval token when retrying APPROVAL_REQUIRED.",
+            "type": "string"
+          },
+          "intent": {
+            "description": "Short summary of agent intent.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Explicit numeric element reference from the latest snapshot.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "secret_ref": {
+            "description": "Host-configured secret reference name resolved out-of-band.",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot_id": {
+            "description": "Latest snapshot ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "value": {
+            "description": "Non-sensitive literal value (rejected on password/cc-*/one-time-code fields).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "snapshot_id",
+          "ref"
+        ],
+        "type": "object"
+      },
+      "name": "browser_fill"
+    },
+    {
+      "description": "Fill multiple form refs on a single snapshot_id sequentially.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "description": "Opaque out-of-band human approval token when retrying APPROVAL_REQUIRED.",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "ref": {
+                  "description": "Explicit numeric element reference from the latest snapshot.",
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "secret_ref": {
+                  "description": "Host-configured secret reference name.",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Non-sensitive literal value.",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ref"
+              ],
+              "type": "object"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "intent": {
+            "description": "Short summary of agent intent.",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot_id": {
+            "description": "Latest snapshot ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "snapshot_id",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "name": "browser_fill_form"
+    },
+    {
+      "description": "Choose an option on a select/combobox ref.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "description": "Opaque out-of-band human approval token when retrying APPROVAL_REQUIRED.",
+            "type": "string"
+          },
+          "intent": {
+            "description": "Short summary of agent intent.",
+            "type": "string"
+          },
+          "option": {
+            "description": "Option value or label to select.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Explicit numeric element reference from the latest snapshot.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot_id": {
+            "description": "Latest snapshot ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "snapshot_id",
+          "ref",
+          "option"
+        ],
+        "type": "object"
+      },
+      "name": "browser_select"
+    },
+    {
+      "description": "Press a keyboard key on an element ref.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "description": "Opaque out-of-band human approval token when retrying APPROVAL_REQUIRED.",
+            "type": "string"
+          },
+          "intent": {
+            "description": "Short summary of agent intent.",
+            "type": "string"
+          },
+          "key": {
+            "description": "Key name (e.g., Enter, Tab, Escape).",
+            "minLength": 1,
+            "type": "string"
+          },
+          "ref": {
+            "description": "Explicit numeric element reference from the latest snapshot.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot_id": {
+            "description": "Latest snapshot ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "snapshot_id",
+          "ref",
+          "key"
+        ],
+        "type": "object"
+      },
+      "name": "browser_press"
+    },
+    {
+      "description": "Scroll a referenced element (when ref is given) or the entire page (when ref is omitted) under snapshot_id.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "description": "Scroll direction.",
+            "enum": [
+              "up",
+              "down",
+              "left",
+              "right"
+            ],
+            "type": "string"
+          },
+          "intent": {
+            "description": "Short summary of agent intent.",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Explicit numeric element reference from the latest snapshot.",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "snapshot_id": {
+            "description": "Latest snapshot ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "snapshot_id",
+          "direction"
+        ],
+        "type": "object"
+      },
+      "name": "browser_scroll"
+    },
+    {
+      "description": "Capture a PNG screenshot of the current page (inherits page sensitivity).",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "approval_id": {
+            "description": "Opaque out-of-band human approval token when retrying APPROVAL_REQUIRED.",
+            "type": "string"
+          },
+          "intent": {
+            "description": "Short summary of agent intent.",
+            "type": "string"
+          },
+          "session_id": {
+            "description": "Target session ID.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "name": "browser_screenshot"
+    }
+  ]
+}

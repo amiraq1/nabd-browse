@@ -1,0 +1,172 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_a_lp_spike.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:05:49Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== Spike Lightpanda: TCP ===
+[PASS] ws_connect                       (  15 ms) resolved=ws://127.0.0.1:39167/ (/json/version HTTP 200 -> ws://127.0.0.1:39167/ (Browser="Lightpanda/1.0"))
+[PASS] browser_get_version              ( 134 ms) product="Chrome/124.0.6367.29" protocol="1.3" js="12.4.254.8"
+[PASS] target_lifecycle                 (  78 ms) initialTargets=0 getTargetsErr=<nil> targetId=FID-0000000001 sessionId=SID-1
+[PASS] page_navigate_and_load_event     ( 125 ms) frameId=FID-0000000001 loaderId=LID-0000000001 eventSession="SID-1"
+[WARN] page_get_navigation_history      (   1 ms) url="http://127.0.0.1:34943/test.html" title="" arabicTitleOK=false
+[PASS] ax_tree_and_arabic_rtl           (  28 ms) nodes=72 withBackendID=72 invalidUTF8=0 accEnableErr=<nil> missingArabic=[] matchedIDs(fullname=27,pwd=39,select=45,pay=55,action=59)
+[PASS] dom_f01_f07_describe_and_getAttributes (   3 ms) F07(describe=4,type="password",ac="current-password",DOM.getAttributes err=cdp: DOM.getAttributes: -32601 'DOM.getAttributes' wasn't found) F01_form(describe=3,action="https://other.example/pay",DOM.getAttributes err=cdp: DOM.getAttributes: -32601 'DOM.getAttributes' wasn't found) F01_btn(describe=3,formaction="https://other.example/override",DOM.getAttributes err=cdp: DOM.getAttributes: -32601 'DOM.getAttributes' wasn't found) errs=[]
+[PASS] dom_and_runtime_interactability_chain (  43 ms) quad0=[24 160 125.28 160 125.28 180 24 180] callFunctionOn={"w":101.28,"h":20,"hitSelf":true}
+[PASS] input_insertText_mouse_key_select (  50 ms) insertText="أحمد Test 123"(want="أحمد Test 123") clicks="1" wheelErr=<nil> keyStatus="key:Enter" selectEG=true
+[PASS] runtime_wait_dom_quiet_observer  (  93 ms) MutationObserver + awaitPromise=true settled=true
+[PASS] fetch_enable_pause_fail_and_network_ws ( 277 ms) paused=2 continued=1 failed=1 allowed="200"(err=<nil>,srvHits=1) blocked="blocked_err"(err=<nil>,srvHits=0) wsCreatedEvents=0 netEnableErr=<nil>
+[PASS] page_capture_screenshot          ( 120 ms) png_bytes=21657
+[WARN] target_and_browser_close         (   2 ms) Target.closeTarget=<nil> Browser.close=cdp: Browser.close: -32601 'Browser.close' wasn't found rssKB=26880 hwmKB=27452
+[FAIL] proxy_flag_proxy-server          (  59 ms) lightpanda exited early: $time=1796231159435 $scope=app $level=fatal $msg="unknown argument" mode=serve arg="--proxy-server=http://127.0.0.1:37945"
+[FAIL] proxy_flag_http-proxy            (  60 ms) lightpanda exited early: $time=1796231159493 $scope=app $level=fatal $msg="unknown argument" mode=serve arg="--http-proxy=http://127.0.0.1:37945"
+
+Summary: PASS=11 WARN=2 FAIL=2 SKIP=0
+Report written to /tmp/lp-spike-tcp.json
+exit status 1
+tcp_rc=1
+=== Spike Lightpanda: Unix ===
+[FAIL] ws_connect                       (   3 ms) ws handshake rejected: HTTP 404 (Not found)
+[FAIL] proxy_flag_proxy-server          (  58 ms) lightpanda exited early: $time=1796231160637 $scope=app $level=fatal $msg="unknown argument" mode=serve arg="--proxy-server=http://127.0.0.1:33855"
+[FAIL] proxy_flag_http-proxy            (  60 ms) lightpanda exited early: $time=1796231160694 $scope=app $level=fatal $msg="unknown argument" mode=serve arg="--http-proxy=http://127.0.0.1:33855"
+
+Summary: PASS=0 WARN=0 FAIL=3 SKIP=0
+Report written to /tmp/lp-spike-unix.json
+exit status 1
+unix_rc=1
+=== TCP Report Summary ===
+{
+  "timestamp": "2026-12-02T17:05:58Z",
+  "mode": "spawn",
+  "target": "ws://127.0.0.1:39167",
+  "transport": "tcp",
+  "discovery_note": "/json/version HTTP 200 -\u003e ws://127.0.0.1:39167/ (Browser=\"Lightpanda/1.0\")",
+  "binary": "/mnt/c/Users/Aledari/nabd-browse/.nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux",
+  "rss_kb": 26880,
+  "hwm_kb": 27452,
+  "steps": [
+    {
+      "name": "ws_connect",
+      "status": "PASS",
+      "elapsed_ms": 15,
+      "detail": "resolved=ws://127.0.0.1:39167/ (/json/version HTTP 200 -\u003e ws://127.0.0.1:39167/ (Browser=\"Lightpanda/1.0\"))"
+    },
+    {
+      "name": "browser_get_version",
+      "status": "PASS",
+      "elapsed_ms": 134,
+      "detail": "product=\"Chrome/124.0.6367.29\" protocol=\"1.3\" js=\"12.4.254.8\""
+    },
+    {
+      "name": "target_lifecycle",
+      "status": "PASS",
+      "elapsed_ms": 78,
+      "detail": "initialTargets=0 getTargetsErr=\u003cnil\u003e targetId=FID-0000000001 sessionId=SID-1"
+    },
+    {
+      "name": "page_navigate_and_load_event",
+      "status": "PASS",
+      "elapsed_ms": 125,
+      "detail": "frameId=FID-0000000001 loaderId=LID-0000000001 eventSession=\"SID-1\""
+    },
+    {
+      "name": "page_get_navigation_history",
+      "status": "WARN",
+      "elapsed_ms": 1,
+      "detail": "url=\"http://127.0.0.1:34943/test.html\" title=\"\" arabicTitleOK=false"
+    },
+    {
+      "name": "ax_tree_and_arabic_rtl",
+      "status": "PASS",
+      "elapsed_ms": 28,
+      "detail": "nodes=72 withBackendID=72 invalidUTF8=0 accEnableErr=\u003cnil\u003e missingArabic=[] matchedIDs(fullname=27,pwd=39,select=45,pay=55,action=59)"
+    },
+    {
+      "name": "dom_f01_f07_describe_and_getAttributes",
+      "status": "PASS",
+      "elapsed_ms": 3,
+      "detail": "F07(describe=4,type=\"password\",ac=\"current-password\",DOM.getAttributes err=cdp: DOM.getAttributes: -32601 'DOM.getAttributes' wasn't found) F01_form(describe=3,action=\"https://other.example/pay\",DOM.getAttributes err=cdp: DOM.getAttributes: -32601 'DOM.getAttributes' wasn't found) F01_btn(describe=3,formaction=\"https://other.example/override\",DOM.getAttributes err=cdp: DOM.getAttributes: -32601 'DOM.getAttributes' wasn't found) errs=[]"
+    },
+    {
+      "name": "dom_and_runtime_interactability_chain",
+      "status": "PASS",
+      "elapsed_ms": 43,
+      "detail": "quad0=[24 160 125.28 160 125.28 180 24 180] callFunctionOn={\"w\":101.28,\"h\":20,\"hitSelf\":true}"
+    },
+    {
+      "name": "input_insertText_mouse_key_select",
+      "status": "PASS",
+      "elapsed_ms": 50,
+      "detail": "insertText=\"أحمد Test 123\"(want=\"أحمد Test 123\") clicks=\"1\" wheelErr=\u003cnil\u003e keyStatus=\"key:Enter\" selectEG=true"
+    },
+    {
+      "name": "runtime_wait_dom_quiet_observer",
+      "status": "PASS",
+      "elapsed_ms": 93,
+      "detail": "MutationObserver + awaitPromise=true settled=true"
+    },
+    {
+      "name": "fetch_enable_pause_fail_and_network_ws",
+      "status": "PASS",
+      "elapsed_ms": 277,
+      "detail": "paused=2 continued=1 failed=1 allowed=\"200\"(err=\u003cnil\u003e,srvHits=1) blocked=\"blocked_err\"(err=\u003cnil\u003e,srvHits=0) wsCreatedEvents=0 netEnableErr=\u003cnil\u003e"
+    },
+    {
+      "name": "page_capture_screenshot",
+      "status": "PASS",
+      "elapsed_ms": 120,
+      "detail": "png_bytes=21657"
+    },
+    {
+      "name": "target_and_browser_close",
+      "status": "WARN",
+      "elapsed_ms": 2,
+      "detail": "Target.closeTarget=\u003cnil\u003e Browser.close=cdp: Browser.close: -32601 'Browser.close' wasn't found rssKB=26880 hwmKB=27452"
+    },
+    {
+      "name": "proxy_flag_proxy-server",
+      "status": "FAIL",
+      "elapsed_ms": 59,
+      "detail": "lightpanda exited early: $time=1796231159435 $scope=app $level=fatal $msg=\"unknown argument\" mode=serve arg=\"--proxy-server=http://127.0.0.1:37945\""
+    },
+    {
+      "name": "proxy_flag_http-proxy",
+      "status": "FAIL",
+      "elapsed_ms": 60,
+      "detail": "lightpanda exited early: $time=1796231159493 $scope=app $level=fatal $msg=\"unknown argument\" mode=serve arg=\"--http-proxy=http://127.0.0.1:37945\""
+    }
+  ]
+}
+=== Unix Report Summary ===
+{
+  "timestamp": "2026-12-02T17:06:00Z",
+  "mode": "spawn",
+  "target": "unix:///tmp/nbrowse-lp-spike-358399125/lp.sock",
+  "transport": "unix",
+  "discovery_note": "/json/version HTTP 200 -\u003e ws+unix:///tmp/nbrowse-lp-spike-358399125/lp.sock:/ (Browser=\"Lightpanda/1.0\")",
+  "binary": "/mnt/c/Users/Aledari/nabd-browse/.nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux",
+  "steps": [
+    {
+      "name": "ws_connect",
+      "status": "FAIL",
+      "elapsed_ms": 3,
+      "detail": "ws handshake rejected: HTTP 404 (Not found)"
+    },
+    {
+      "name": "proxy_flag_proxy-server",
+      "status": "FAIL",
+      "elapsed_ms": 58,
+      "detail": "lightpanda exited early: $time=1796231160637 $scope=app $level=fatal $msg=\"unknown argument\" mode=serve arg=\"--proxy-server=http://127.0.0.1:33855\""
+    },
+    {
+      "name": "proxy_flag_http-proxy",
+      "status": "FAIL",
+      "elapsed_ms": 60,
+      "detail": "lightpanda exited early: $time=1796231160694 $scope=app $level=fatal $msg=\"unknown argument\" mode=serve arg=\"--http-proxy=http://127.0.0.1:33855\""
+    }
+  ]
+}
+
+=== END ===
+EXIT_CODE=1

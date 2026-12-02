@@ -1,0 +1,314 @@
+{
+  "captured_phase": "phase-a",
+  "captured_at": "2026-12-02T17:17:00Z",
+  "engines": {
+    "chromium_baseline": "chrome-headless-shell 131.0.6778.85 (supplemental: /usr/bin/google-chrome 158.0.8127.88)",
+    "lightpanda_target": "lightpanda-x86_64-linux 1.0.6 (sha256:a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467)"
+  },
+  "capabilities": [
+    {
+      "id": "cdp_connect_handshake_version",
+      "capability": "CDP connect/handshake/version",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt"
+      ],
+      "notes": "Chromium Browser.getVersion verified (6 runtime calls). Lightpanda spike TCP passed (Lightpanda/1.0, CDP 1.3), Unix 404 due to spike RequestURI; production WS adapter pending."
+    },
+    {
+      "id": "target_management_flattened_sessions",
+      "capability": "Target management + flattened sessions",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt"
+      ],
+      "notes": "Chromium Target.createTarget & Target.attachToTarget (flatten: true) verified."
+    },
+    {
+      "id": "navigation_lifecycle_events",
+      "capability": "Navigation + lifecycle events",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt"
+      ],
+      "notes": "Chromium Page.navigate, loadEventFired, fragment nav & getNavigationHistory PASS. Lightpanda spike WARN: Page.getNavigationHistory returned empty title."
+    },
+    {
+      "id": "js_evaluation",
+      "capability": "JS evaluation",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium Runtime.evaluate, callFunctionOn, releaseObject PASS."
+    },
+    {
+      "id": "dom_snapshot",
+      "capability": "DOM snapshot",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt"
+      ],
+      "notes": "Chromium DOM.describeNode (81 calls), resolveNode, getContentQuads PASS. Lightpanda spike saw DOM.getAttributes -32601 while DOM.describeNode succeeded."
+    },
+    {
+      "id": "accessibility_tree",
+      "capability": "Accessibility tree",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt"
+      ],
+      "notes": "Chromium Accessibility.enable & getFullAXTree PASS."
+    },
+    {
+      "id": "click",
+      "capability": "Click",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium browser_click (approval & interactability checks) PASS."
+    },
+    {
+      "id": "form_fill_select",
+      "capability": "Form fill + select",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium browser_fill, browser_fill_form, browser_select, password redaction & STALE_REF PASS."
+    },
+    {
+      "id": "keyboard",
+      "capability": "Keyboard",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium live MCP browser_press PASS."
+    },
+    {
+      "id": "scroll",
+      "capability": "Scroll",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium live MCP browser_scroll PASS."
+    },
+    {
+      "id": "mutation_observation",
+      "capability": "Mutation observation",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium waitDOMQuiet MutationObserver PASS."
+    },
+    {
+      "id": "network_events",
+      "capability": "Network events",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium Network.enable & request/response lifecycle events observed."
+    },
+    {
+      "id": "request_interception",
+      "capability": "Request interception",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium Fetch.enable / requestPaused / continueRequest / failRequest PASS."
+    },
+    {
+      "id": "proxy_enforcement",
+      "capability": "Proxy enforcement",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/04-lightpanda-help.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium --proxy-server= + netns bridge + SSRF blocking PASS. Lightpanda requires space-separated --http-proxy <URL>; untested live in adapter."
+    },
+    {
+      "id": "proxy_authentication",
+      "capability": "Proxy authentication",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/04-lightpanda-help.txt"
+      ],
+      "notes": "Chromium 407 Fetch.authRequired + Fetch.continueWithAuth PASS. Lightpanda non-argv credential path to verify in Phase C/E."
+    },
+    {
+      "id": "websocket_egress_control",
+      "capability": "WebSocket egress control",
+      "required": true,
+      "chromium": "PARTIAL",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/03-go-build-vet-short.txt",
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium unit/canary PASS; live WS fixture test needed (0 Network.webSocketCreated events in 08). Lightpanda spike emitted wsCreatedEvents=0."
+    },
+    {
+      "id": "session_isolation",
+      "capability": "Session isolation (contexts, cookies, storage)",
+      "required": true,
+      "chromium": "PARTIAL",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/03-go-build-vet-short.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt"
+      ],
+      "notes": "Ephemeral per-session user-data-dir PASS; cross-session cookie/localStorage fixture test queued for Phase E S6."
+    },
+    {
+      "id": "persistent_profile",
+      "capability": "Persistent profile",
+      "required": true,
+      "chromium": "PARTIAL",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/03-go-build-vet-short.txt",
+        "docs/migration/evidence/phase-a/11-mcp-contract-goldens.txt",
+        "docs/migration/evidence/phase-a/04-lightpanda-help.txt"
+      ],
+      "notes": "Supported in Go API & MCP schema on Chromium; live persistence test in Phase E S6. Lightpanda --help lacks --user-data-dir."
+    },
+    {
+      "id": "shutdown_and_crash_detection",
+      "capability": "Graceful/forced shutdown + crash detection",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/05-chromium-full-baseline.txt",
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium TestEngineCrashIsDetected PASS; Lightpanda Browser.close returned -32601 in spike."
+    },
+    {
+      "id": "resource_monitoring",
+      "capability": "Resource monitoring",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/03-go-build-vet-short.txt",
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium cgroup/PSS monitor unit tests PASS; triggered real MEMORY_LIMIT on Chrome 158 (03). Spike observed 26880 KiB RSS on Lightpanda."
+    },
+    {
+      "id": "no_unintended_egress_telemetry",
+      "capability": "No unintended egress incl. telemetry",
+      "required": true,
+      "chromium": "PARTIAL",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/05-chromium-full-baseline.txt",
+        "docs/migration/evidence/phase-a/04-lightpanda-help.txt"
+      ],
+      "notes": "chrome-headless-shell 131 passed CanaryEgressIsolation; google-chrome 158 leaked Google connections in 05. Full socket peer check runs in Phase E S1."
+    },
+    {
+      "id": "unicode_arabic_rtl_fidelity",
+      "capability": "Unicode/Arabic/RTL fidelity",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/06-cft-live-e2e-baseline.txt",
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium RTL + Arabic form fill/submit PASS. Extended Arabic diacritics/ZWJ/windows-1256 suite runs in Phase F."
+    },
+    {
+      "id": "screenshot",
+      "capability": "Screenshot",
+      "required": false,
+      "evaluate": true,
+      "chromium": "PASS",
+      "lightpanda": "UNKNOWN",
+      "evidence": [
+        "docs/migration/evidence/phase-a/16-mcp-live-chromium-baseline.txt",
+        "docs/migration/evidence/phase-a/09-lightpanda-spike-probe.txt"
+      ],
+      "notes": "Chromium browser_screenshot returned PNG base64 (16). Lightpanda 1.0.6 returned 21657-byte PNG in spike despite brief hints; evaluate quality/limits in Phase D/F."
+    }
+  ]
+}
