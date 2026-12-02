@@ -1,15 +1,15 @@
 # Lightpanda Migration Status
 
-**Current Phase:** Phase C Complete → Entering **Phase D (CDP Compatibility & Integration)**  
+**Current Phase:** Phase D Complete → Entering **Phase E (Security Gates S1–S8)**  
 **Branch:** `feat/lightpanda-engine`  
 **Default Engine:** Chromium (`engine.DefaultKind = KindChromium`, unchanged until Phase H G1–G6 are all `PASS`)
 
 ## Phase Checklist
 - [x] **Phase A — Preflight, baseline, audit** (Commit `d566f4a`)
 - [x] **Phase B — Engine abstraction (no behavior change)** (Commit `13de730`)
-- [x] **Phase C — Lightpanda adapter** (Complete)
-- [ ] **Phase D — CDP compatibility & integration** (Next)
-- [ ] **Phase E — Security gates (S1–S8)**
+- [x] **Phase C — Lightpanda adapter** (Commit `7de8b55`)
+- [x] **Phase D — CDP compatibility & integration** (Complete)
+- [ ] **Phase E — Security gates (S1–S8)** (Next)
 - [ ] **Phase F — Functional parity & Arabic/i18n**
 - [ ] **Phase G — Benchmarks & platform matrix**
 - [ ] **Phase H — Decision, documentation, CI**
@@ -17,28 +17,24 @@
 ## Blocking Gates (Evaluated in Phase H)
 | Gate | Description | Status | Notes / Evidence |
 |---|---|---|---|
-| G1 | Contract (Public Go API & MCP goldens unchanged / additive) | UNKNOWN | Verified intact across Phase C (`phase-c/07`) |
-| G2 | Security (S1–S7 PASS w/ negative controls, S8 documented) | UNKNOWN | Starts in Phase E (arg/env/407 prerequisites built in Phase C) |
-| G3 | Capabilities (`Required=Yes` rows PASS on Lightpanda) | UNKNOWN | CDP handshake, target lifecycle, RSS/PSS stats, graceful/crash stop proven (`phase-c/07`); DOM/AX/actions/egress integrate in Phase D |
-| G4 | Stability (>=100 cycles & >=10 crashes, 0 orphans/leaks, `-race` clean) | PARTIAL | 100/100 live Lightpanda cycles + crash detection PASS `-race` (`phase-c/07`); >=10-crash session stress test runs in Phase D/G |
-| G5 | Platform (Declared supported platforms evidenced) | UNKNOWN | `linux/amd64` Lightpanda 100 cycles + `windows/amd64` unit tests PASS (`phase-c/06`, `07`) |
-| G6 | Rollback (Chromium full suite passes; 1-commit / env-var revert) | UNKNOWN | Chromium unit/MCP intact; Phase D will resolve pre-existing `TestLiveE2E` `-32000` race (`DEC-006`) |
+| G1 | Contract (Public Go API & MCP goldens unchanged / additive) | PARTIAL | 0-line `go doc -all .` diff vs Phase A, MCP contract goldens PASS, and live MCP Lightpanda `browser_start` / `browser_select` / `browser_close` / `SSRF_BLOCKED` / `UNSUPPORTED_ENGINE_CAPABILITY` PASS (`phase-d/04`, `phase-d/05`). Final Phase F parity pending. |
+| G2 | Security (S1–S7 PASS w/ negative controls, S8 documented) | UNKNOWN | Canary egress, SSRF/redirects, password redaction, approval gate, and `UNKNOWN_OUTCOME` PASS in `phase-d/05`; dedicated S1–S8 suite with failing negative controls runs in Phase E. |
+| G3 | Capabilities (`Required=Yes` rows PASS on Lightpanda) | PARTIAL | Core CDP/DOM/AX/actions/Fetch/navigation/resources PASS (`phase-d/03`, `05`); **`Persistent profile` is `FAIL` (fail-closed `UNSUPPORTED_ENGINE_CAPABILITY`)**, `Session isolation` & `No unintended egress` move to Phase E, `Unicode/Arabic` full matrix moves to Phase F. |
+| G4 | Stability (>=100 cycles & >=10 crashes, 0 orphans/leaks, `-race` clean) | PARTIAL | 100/100 live Lightpanda cycles + crash detection PASS `-race` (`phase-c/07`); >=10-crash session stress test runs in Phase E/G. |
+| G5 | Platform (Declared supported platforms evidenced) | PARTIAL | `linux/amd64` Lightpanda & CFT PASS (`phase-d/05`, `08`); `windows/amd64` 12/12 packages PASS (`phase-d/07`); `arm64`/Termux/PRoot platform matrix documented in Phase G (`BLOCKED` if no hardware). |
+| G6 | Rollback (Chromium full suite passes; 1-commit / env-var revert) | PASS (preliminary) | `chrome-headless-shell` 131 now passes **10/10** `TestLiveE2E` (`phase-d/08`, resolving `DEC-006`) + all unit/MCP/Windows checks PASS (`phase-d/04`, `07`); re-verify final snapshot in Phase H. |
 
-## Key Phase C Outcomes & Evidence
-- **CDP WebSocket Transport (`internal/cdp/ws.go`, `internal/cdp/conn.go`):** Generalized `cdp.Conn` over `frameTransport`; added stdlib RFC 6455 client supporting TCP (`ws://127.0.0.1:<port>/`) and Unix sockets (`unix://<path>` / `ws+unix://`), fragmented frames, Ping/Pong, size limits, and loopback-only restriction (`ws_test.go`).
-- **Lightpanda Discovery & Adapter (`internal/engine/lightpanda*.go`, `proc_*.go`, `stats_*.go`):**
-  - Pre-launch ELF arch (`debug/elf`) + `PT_INTERP` dynamic linker validation (`ErrUnavailable`).
-  - Allowlisted child env (`LIGHTPANDA_DISABLE_TELEMETRY=true` forced, `HTTP(S)_PROXY`/`ALL_PROXY`/`NO_PROXY` stripped, isolated `HOME`/`XDG_*`/`TMPDIR` cleaned on shutdown).
-  - Allowlisted extra CLI flags (`allowedLPExtraFlags`), `--disable-metrics`, `--cdp-max-connections 1`, `--http-proxy http://<loopback>` without credentials, secret redaction (`RedactSecrets`).
-  - Locked-OS-thread `PR_SET_PDEATHSIG` + process-group `SIGTERM -> SIGKILL` idempotent `Stop(ctx)` and fast `ErrCrashed` on `Done()`.
-- **407 Auth & Netns Support:** Empirically verified Lightpanda 1.0.6 407 `Fetch.authRequired`, `--unix-socket` `GET /`, and `--cdp-max-connections 1` (`phase-c/03`); stripped upstream `407` in `internal/proxy/proxy.go`, added opt-in `AllowEmptyProxyAuthOrigin` in `internal/safety/fetch_guard.go`, and added `--http-proxy` rewriting in `internal/egress/netns_linux.go`.
-- **Evidence (Phase C):**
-  - `docs/migration/evidence/phase-c/03-lp-407-and-ws-facts.txt` (`EXIT_CODE=0`): Unix socket WS `GET /`, `--cdp-max-connections 1` (`503` on 2nd client), 407 `Fetch.authRequired` + `127.0.0.1` loopback proxy enforcement.
-  - `docs/migration/evidence/phase-c/06-windows-unit.txt` (`EXIT_CODE=0`): All 12 packages PASS on `windows/amd64`.
-  - `docs/migration/evidence/phase-c/07-unit-and-lp-100cycles.txt` (`EXIT_CODE=0`): `go vet`, Layer-4 check, all `-short -race` unit tests, AND `TestLightpandaLive100CyclesNoLeaks` (100/100 cycles in 23.01s, 0 leaked processes/temp dirs) + `TestLightpandaLiveCrashDetectionEnvPoisoningAndConnLimit` (`-race`) PASS.
+## Key Phase D Outcomes & Evidence
+- **CDP Navigation & `netns` Fixes:**
+  - `NavWaiter` (`internal/cdp/page.go`) + `UnreachableURL` matching fixed `DEC-006` (`TestLiveE2E/InjectionDefenseUntrustedData` and `RedirectToPrivateBlocked` now 10/10 PASS on CFT 131).
+  - Fixed `isInheritedPipeFD(3) && isInheritedPipeFD(4)` in `internal/egress/netns_linux.go` before `net.Listen()`, unblocking non-pipe engines (`Lightpanda --unix-socket`, `curl`) under Linux `netns` bridge (`TestNetnsProxyBridgeWithoutPipeFDs`).
+- **Compatibility Layer:** Per-adapter `CapabilityCache` (`internal/engine/probe.go`), `LightpandaCanaryProber` (`internal/engine/prober.go`), `NormalizeCDPError` (`-32601` -> `UNSUPPORTED_ENGINE_CAPABILITY`), `PageInfo` `document.title` fallback (`!HasNavigationTitle`), `Received HTTP code 403` libcurl -> `SSRF_BLOCKED`, `ProfilePersistent` fail-closed denial, `Doctor` Lightpanda reporting, and `daemon_unix.go` orphan detection.
+- **Evidence (Phase D):**
+  - `docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt` (`EXIT_CODE=0`): Live CDP probe (`RTCPeerConnection=undefined`, empty history title, `#fragment` `loadEventFired`, `obscured` hit-test, `wsCanaryDirectHits=0`, shaped Arabic RTL PNG screenshot).
+  - `docs/migration/evidence/phase-d/04-unit-vet-api-diff.txt` (`EXIT_CODE=0`): `go vet ./...`, `GOOS=windows go vet ./...`, Layer-4 intact, 0-line `go doc -all .` diff vs Phase A, clean release build, all 11 non-live packages `-race`, `TestNetnsProxyBridgeWithoutPipeFDs`, `TestMCPContractGoldens`, and Phase D unit tests PASS.
+  - `docs/migration/evidence/phase-d/05-lp-live-e2e.txt` (`EXIT_CODE=0`): `TestLiveLightpandaE2E` (5/5) + `TestLiveLightpandaMCPSelectAndUnknownOutcome` PASS `-race` in `22.615s` with `0` skips.
+  - `docs/migration/evidence/phase-d/07-windows-unit.txt` (`EXIT_CODE=0`): All 12 packages PASS on `windows/amd64`.
+  - `docs/migration/evidence/phase-d/08-cft-live-e2e.txt` (`EXIT_CODE=0`): **10/10** `TestLiveE2E` PASS `-race` on `chrome-headless-shell 131.0.6778.85` in `26.087s`.
 
 ## Next Step
-Implement **Phase D — CDP compatibility & integration**:
-- Connect-time capability probing & cache (`Probe` per engine+version) + typed `ErrUnsupported` surfacing through Go API & additive MCP error fields without fabricating success.
-- Wire `LightpandaEgressProber` + `netns` Unix-socket CDP launch cleanly in `internal/session/session.go` (`AllowEmptyProxyAuthOrigin: true` for Lightpanda, update `cmd/nbrowse/daemon_unix.go` orphan detection cleanly).
-- Explicitly handle real Lightpanda 1.0.6 CDP differences: `Page.getNavigationHistory` empty `title` fallback / document `<title>` read, `Page.navigate` `LoaderID`/`frameNavigated` correlation (fixing `DEC-006` too cleanly without masking!), `DOM.describeNode` vs `-32601` `DOM.getAttributes`, `Accessibility.getFullAXTree` semantic equivalence, `Input.*`, `WaitDOMQuiet`, `Fetch`, `Network.webSocketCreated` warning/defense-in-depth, CORS/redirects, `UNKNOWN_OUTCOME` on crash/timeout after mutation dispatch.
+Execute **Phase E — Security Gates (S1–S8)** with failing negative controls for every security check (`S1` idle/active process socket & telemetry observation + canary leaks, `S2` SSRF decimal/octal/IPv6/DNS-rebinding/redirects/schemes, `S3` fail-closed proxy & `NO_PROXY`/`ALL_PROXY`/`HTTP(S)_PROXY` poisoning, `S4` 407 auth/upstream-407/CONNECT/credential hygiene, `S5` Unix `0600`/loopback CDP/`max-conns`/no metrics, `S6` cross-session isolation/ephemeral cleanup/crash cleanup, `S7` audit HMAC/redaction/approval/`UNKNOWN_OUTCOME`, `S8` honest isolation boundaries).

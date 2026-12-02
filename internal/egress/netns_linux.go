@@ -91,9 +91,16 @@ func parseNetnsArgs(args []string) (sockPath string, uid, gid int, childArgs []s
 	return sockPath, uid, gid, childArgs
 }
 
-func fdIsOpen(fd int) bool {
-	_, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
-	return errno == 0
+func isInheritedPipeFD(fd int) bool {
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
+	if errno != 0 || (flags&syscall.FD_CLOEXEC) != 0 {
+		return false
+	}
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return false
+	}
+	return (st.Mode & syscall.S_IFMT) == syscall.S_IFIFO
 }
 
 func bringUpLoopback() error {
@@ -199,6 +206,9 @@ func forwardBridgeConn(tcpConn net.Conn, sockPath string) {
 }
 
 func runNetnsWrapper() {
+	// Capture inherited non-CLOEXEC CDP pipes BEFORE Go netpoll / net.Listen allocates low FDs (3/4).
+	hasInheritedPipes := isInheritedPipeFD(3) && isInheritedPipeFD(4)
+
 	sockPath, targetUID, targetGID, childArgs := parseNetnsArgs(os.Args[2:])
 	if len(childArgs) == 0 {
 		fmt.Fprintf(os.Stderr, "netns: missing child command after --\n")
@@ -256,9 +266,9 @@ func runNetnsWrapper() {
 	}
 	cmd.SysProcAttr = sysAttr
 
-	// Pass down CDP pipe file descriptors (fd 3 and fd 4) if present.
+	// Pass down CDP pipe file descriptors (fd 3 and fd 4) only when truly inherited as pipes.
 	var f3, f4 *os.File
-	if fdIsOpen(3) && fdIsOpen(4) {
+	if hasInheritedPipes {
 		f3 = os.NewFile(3, "cdp-in")
 		f4 = os.NewFile(4, "cdp-out")
 		cmd.ExtraFiles = []*os.File{f3, f4}

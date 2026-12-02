@@ -1,0 +1,12 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/run_lp_phase_d_probe.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:51:45Z
+GIT_SHA: 7de8b551ce58e66de5f4cc781fd49c3964ae91dc (clean)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+package command-line-arguments
+	../.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/lp_phase_d_probe.go:18:2: use of internal package github.com/amiraq1/nabd-browse/internal/engine not allowed
+
+=== END ===
+EXIT_CODE=1

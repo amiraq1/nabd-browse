@@ -44,4 +44,26 @@
 - **Decision:** Replaced blocklists with strict allowlists: `BuildLightpandaEnv` constructs a minimal allowlisted environment (`PATH`, `LANG`, `LC_ALL`, `TZ`), strips all `HTTP(S)_PROXY`/`ALL_PROXY`/`NO_PROXY` (both cases) and secrets, isolates per-instance `HOME`/`XDG_*`/`TMPDIR` under `0700` `nb-lp-*`, and forces `LIGHTPANDA_DISABLE_TELEMETRY=true`. `allowedLPExtraFlags` rejects Chromium flags and unsafe options fail closed.
 - **Supervision:** Pinned `cmd.Start()` and `cmd.Wait()` onto the same `runtime.LockOSThread()` goroutine on Linux so `PR_SET_PDEATHSIG=SIGKILL` cannot spuriously kill the child if Go migrates goroutines between OS threads.
 
+## DEC-011 (Phase D): Navigation Correlation Fix (`DEC-006`) & `UnreachableURL` Guard
+- **Decision:** Implemented `NavWaiter` (`internal/cdp/page.go`) correlating `Page.frameNavigated` (`frameId` + `loaderId`) with `Page.loadEventFired` (draining buffered `frameNavigated` events inside `loadCh` case to prevent select-ordering races), scoped `chrome-error://` commit matching strictly to `LoaderID` OR matching `UnreachableURL` (`SetExpectedURL`), and wired `lightpandaPage.Navigate` to reuse the same `NavWaiter`.
+- **Evidence (`phase-d/08-cft-live-e2e.txt`):** `TestLiveE2E` (`chrome-headless-shell 131.0.6778.85`) moved from 9/10 to **10/10 PASS** (`InjectionDefenseUntrustedData` and `RedirectToPrivateBlocked` both PASS `-race`), with zero retries or sleeps added.
+
+## DEC-012 (Phase D): Linux `netns` Bridge FD 3/4 Pipe Detection Fix
+- **Root Cause Diagnosed Live:** `internal/egress/netns_linux.go` checked `fdIsOpen(3) && fdIsOpen(4)` *after* `net.Listen` inside `runNetnsWrapper()`. For Chromium (`--remote-debugging-pipe`), FDs 3 and 4 already held inherited CDP pipes; for non-pipe engines (Lightpanda `--unix-socket` or `curl`), Go's netpoll/listener allocated low FDs 3/4, which `runNetnsWrapper()` mistook for CDP pipes, passed down via `ExtraFiles`, and closed via `f3.Close()/f4.Close()`, immediately breaking `ln.Accept()` with `accept4: bad file descriptor`.
+- **Decision:** Replaced `fdIsOpen` with `isInheritedPipeFD` (requiring `(F_GETFD & FD_CLOEXEC) == 0` AND `S_ISFIFO`), captured *before* `bringUpLoopback()` and `net.Listen()`, and added regression test `TestNetnsProxyBridgeWithoutPipeFDs` (`phase-d/04-unit-vet-api-diff.txt`).
+
+## DEC-013 (Phase D): Runtime Capability Probing, Error Mapping, & Fallbacks
+- **Per-Adapter Capability Cache (`internal/engine/probe.go`):** Added mutex-guarded per-adapter `CapabilityCache` keyed by `(engine, version, transport)` with zero mutable package globals; populated during `Launch`/`Probe` (`HasScreenshot`, `HasNavigationTitle`, `HasFragmentNavigation`, `HasDOMGetAttributes`, `HasPersistentProfile`, `HasUserDataDir`, `HasWebRTCCanary`).
+- **Measured Gaps & Explicit Handling:**
+  - `Page.getNavigationHistory` returns empty `title` on Lightpanda 1.0.6: `agent/driver.go:PageInfo` reads `document.title` via `Runtime.evaluate` *only* when `!caps.HasNavigationTitle`.
+  - Unsupported CDP `-32601` methods normalize via `NormalizeCDPError` into typed `*engine.UnsupportedError` -> `POLICY_DENIED / UNSUPPORTED_ENGINE_CAPABILITY` (`engine`, `method`, `detail`, `remediation`).
+  - Lightpanda 1.0.6 lacks `--user-data-dir` / persistent profiles: both `session.Open` (`ProfilePersistent`) and MCP `browser_start(profile=persistent)` fail closed cleanly (`UNSUPPORTED_ENGINE_CAPABILITY`).
+  - Lightpanda 1.0.6 has `RTCPeerConnection == undefined`: added `LightpandaCanaryProber` (`internal/engine/prober.go`) probing TCP canary via `Page.navigate` under `unshare -Urn`; `HasWebRTCCanary=false` recorded honestly in capabilities & `Doctor`.
+  - `Page.captureScreenshot` unexpectedly works on Lightpanda 1.0.6 (`25,610`B shaped Arabic RTL PNG, respects sensitive-page `APPROVAL_REQUIRED`); classified as `PARTIAL` due to minimal non-Chromium control styling rather than fabricating a stub or rejecting working PNGs.
+  - Updated `cmd/nbrowse/daemon_unix.go` `matchesManagedEngineCmdline` so orphan reaper matches Lightpanda `serve --disable-metrics --unix-socket <profileDir>/lp-cdp.sock` processes without touching Chromium semantics.
+
+## DEC-014 (Phase D): Honest `UNKNOWN_OUTCOME` & Sensitive Keyword Behavior
+- **Observation (`phase-d/05-lp-live-e2e.txt`):** On Lightpanda 1.0.6, sync XHR during `onmousedown` blocks `Input.dispatchMouseEvent` deterministically; short deadline triggers `OutcomeLedger` `UNKNOWN_OUTCOME` lock (allowing read-only `Snapshot`, blocking further mutations until out-of-band `ResolveUnknownOutcome`), and Arabic confirmation keyword `تأكيد` properly enforces `APPROVAL_REQUIRED`.
+
+
 

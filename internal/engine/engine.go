@@ -45,6 +45,7 @@ type Capabilities struct {
 	HasPersistentProfile bool     `json:"has_persistent_profile"`
 	HasLPSemanticDomain  bool     `json:"has_lp_semantic_domain"`
 	SupportsNetnsSandbox bool     `json:"supports_netns_sandbox"`
+	EngineEmulated       bool     `json:"engine_emulated,omitempty"`
 	DegradedNotes        []string `json:"degraded_notes,omitempty"`
 }
 

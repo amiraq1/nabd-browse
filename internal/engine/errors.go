@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/amiraq1/nabd-browse/internal/cdp"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
 
@@ -111,6 +112,28 @@ func (e *CrashedError) Unwrap() error {
 	return ErrCrashed
 }
 
+// NormalizeCDPError converts CDP protocol -32601 ("method not found") errors
+// into typed UnsupportedError values without hiding non-capability errors.
+func NormalizeCDPError(eng Kind, method string, err error) error {
+	if err == nil {
+		return nil
+	}
+	var cdpErr *cdp.Error
+	if errors.As(err, &cdpErr) && cdpErr.Code == -32601 {
+		m := method
+		if m == "" {
+			m = cdpErr.Method
+		}
+		return &UnsupportedError{
+			Engine:      eng,
+			Method:      m,
+			Detail:      cdpErr.Message,
+			Remediation: "method unsupported by active engine; select chromium or omit unsupported operation",
+		}
+	}
+	return err
+}
+
 // ToSafetyError maps typed engine errors to structured safety.SafetyError values
 // while keeping system diagnostics safe for API and MCP consumers.
 func ToSafetyError(err error) error {
@@ -132,6 +155,12 @@ func ToSafetyError(err error) error {
 		}
 		if unsup.Method != "" {
 			details["method"] = unsup.Method
+		}
+		if unsup.Detail != "" {
+			details["detail"] = unsup.Detail
+		}
+		if unsup.Remediation != "" {
+			details["remediation"] = unsup.Remediation
 		}
 		nextStep := unsup.Remediation
 		if nextStep == "" {

@@ -5,6 +5,7 @@ package egress
 import (
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -143,4 +144,47 @@ func TestF09ForwardChildSignalsAfterStartRaceFree(t *testing.T) {
 	sigCh2 := make(chan os.Signal, 1)
 	forwardChildSignals(sigCh2, nil, nil)
 	close(sigCh2)
+}
+
+func TestNetnsProxyBridgeWithoutPipeFDs(t *testing.T) {
+	if !NetnsSupported() {
+		t.Skip("unprivileged netns unavailable")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sockPath := filepath.Join(dir, "proxy.sock")
+	uLn, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer uLn.Close()
+
+	var hits atomic.Int64
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("BRIDGE_WITHOUT_PIPES_OK"))
+	})}
+	go func() { _ = srv.Serve(uLn) }()
+	defer srv.Close()
+
+	tLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridgeAddr := tLn.Addr().String()
+	_ = tLn.Close()
+
+	prefix := NetnsPrefix(sockPath)
+	args := append([]string(nil), prefix...)
+	args = append(args, "sh", "-c", `exec curl -sS -m 5 -x "$2" http://example.invalid/ping`, "_", "--http-proxy", "http://"+bridgeAddr)
+	out, err := exec.Command(args[0], args[1:]...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("curl via netns bridge failed without pipe FDs: err=%v out=%q", err, string(out))
+	}
+	if strings.TrimSpace(string(out)) != "BRIDGE_WITHOUT_PIPES_OK" || hits.Load() != 1 {
+		t.Fatalf("unexpected bridge output=%q hits=%d", string(out), hits.Load())
+	}
 }

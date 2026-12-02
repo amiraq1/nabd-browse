@@ -27,10 +27,13 @@ import (
 type LightpandaAdapter struct {
 	// PreferTCP forces loopback TCP transport instead of Unix domain sockets on POSIX.
 	PreferTCP bool
+	cache     *CapabilityCache
 }
 
 // NewLightpandaAdapter constructs the Lightpanda engine adapter.
-func NewLightpandaAdapter() *LightpandaAdapter { return &LightpandaAdapter{} }
+func NewLightpandaAdapter() *LightpandaAdapter {
+	return &LightpandaAdapter{cache: NewCapabilityCache()}
+}
 
 // Name returns KindLightpanda.
 func (a *LightpandaAdapter) Name() Kind { return KindLightpanda }
@@ -390,8 +393,18 @@ func (a *LightpandaAdapter) launchOnce(ctx context.Context, exe string, o Launch
 	}
 
 	var target string
+	var sockInProfile string
 	if useUnix {
 		sockPath := filepath.Join(instanceDir, "cdp.sock")
+		if o.UserDataDir != "" {
+			cand := filepath.Join(o.UserDataDir, "lp-cdp.sock")
+			if len(cand) <= 95 {
+				if fi, serr := os.Stat(o.UserDataDir); serr == nil && fi.IsDir() {
+					sockPath = cand
+					sockInProfile = cand
+				}
+			}
+		}
 		argsCfg.UnixSocketPath = sockPath
 		target = "unix://" + sockPath
 	} else {
@@ -427,6 +440,7 @@ func (a *LightpandaAdapter) launchOnce(ctx context.Context, exe string, o Launch
 	lp := &lightpandaProcess{
 		cmd:         cmd,
 		instanceDir: instanceDir,
+		sockPath:    sockInProfile,
 		endpoint:    target,
 		stderr:      stderrBuf,
 		stdout:      stdoutBuf,
@@ -531,11 +545,11 @@ func (a *LightpandaAdapter) launchOnce(ctx context.Context, exe string, o Launch
 	}
 
 	lp.conn = conn
-	caps, _ := a.Probe(startCtx, conn)
-	caps.Transport = "ws-tcp"
+	transport := "ws-tcp"
 	if useUnix {
-		caps.Transport = "ws-unix"
+		transport = "ws-unix"
 	}
+	caps, _ := a.probeWithTransport(startCtx, conn, transport)
 	lp.caps = caps
 
 	cleanupDir = false
@@ -551,14 +565,33 @@ func nonNilExitErr(err error) error {
 
 // Probe queries Browser.getVersion and returns baseline Lightpanda capabilities.
 func (a *LightpandaAdapter) Probe(ctx context.Context, c safety.CDPConn) (Capabilities, error) {
+	return a.probeWithTransport(ctx, c, "ws-tcp")
+}
+
+func (a *LightpandaAdapter) probeWithTransport(ctx context.Context, c safety.CDPConn, transport string) (Capabilities, error) {
+	if transport == "" {
+		transport = "ws-tcp"
+	}
 	caps := Capabilities{
 		Engine:               KindLightpanda,
-		Transport:            "ws-tcp",
-		HasFetchAuth:         true, // Verified on 1.0.6 via 03-lp-407-and-ws-facts.txt
-		HasBrowserClose:      false,
-		HasDOMGetAttributes:  false,
-		HasPersistentProfile: false,
+		Transport:            transport,
+		HasNavigationTitle:   false, // Lightpanda 1.0.6 Page.getNavigationHistory returns empty title; document.title fallback used.
+		HasBrowserClose:      false, // Lightpanda 1.0.6 returns -32601 on Browser.close.
+		HasDOMGetAttributes:  false, // Lightpanda 1.0.6 returns -32601 on DOM.getAttributes; DOM.describeNode works.
+		HasFetchAuth:         true,  // Verified on 1.0.6 via phase-c/03-lp-407-and-ws-facts.txt.
+		HasNetworkWSCreated:  false, // Lightpanda 1.0.6 emits 0 Network.webSocketCreated events.
+		HasScreenshot:        true,  // Genuine PNG renderer verified on 1.0.6; minimal software widget chrome.
+		HasPersistentProfile: false, // Lightpanda 1.0.6 lacks --user-data-dir.
+		HasLPSemanticDomain:  probeOptionalLPSemanticDomain(ctx, KindLightpanda),
 		SupportsNetnsSandbox: runtime.GOOS == "linux",
+		EngineEmulated:       true,
+		DegradedNotes: []string{
+			"engine_emulated=true for Page.getNavigationHistory title via Runtime.evaluate document.title",
+			"Network.webSocketCreated unemitted; proxy + netns enforce egress",
+			"Browser.close unsupported (-32601); shutdown uses Target.closeTarget + SIGTERM/SIGKILL",
+			"persistent profile unsupported in Lightpanda 1.0.6",
+			"screenshots use minimal software rasterizer without native form chrome",
+		},
 	}
 	if c == nil {
 		return caps, nil
@@ -570,8 +603,16 @@ func (a *LightpandaAdapter) Probe(ctx context.Context, c safety.CDPConn) (Capabi
 	if err := c.Call(ctx, "", "Browser.getVersion", nil, &ver); err != nil {
 		return caps, err
 	}
+	if a.cache != nil {
+		if cached, ok := a.cache.Get(KindLightpanda, ver.Product, transport); ok {
+			return cached, nil
+		}
+	}
 	caps.Version = ver.Product
 	caps.ProtocolVersion = ver.ProtocolVersion
+	if a.cache != nil {
+		a.cache.Set(caps)
+	}
 	return caps, nil
 }
 
@@ -579,6 +620,7 @@ type lightpandaProcess struct {
 	cmd         *exec.Cmd
 	conn        *cdp.Conn
 	instanceDir string
+	sockPath    string
 	endpoint    string
 	pid         int
 	caps        Capabilities
@@ -752,6 +794,9 @@ func (p *lightpandaProcess) Stop(ctx context.Context) error {
 		if p.conn != nil {
 			_ = p.conn.Close()
 		}
+		if p.sockPath != "" {
+			_ = os.Remove(filepath.Clean(p.sockPath))
+		}
 		if p.instanceDir != "" {
 			_ = os.RemoveAll(filepath.Clean(p.instanceDir))
 		}
@@ -778,8 +823,10 @@ func (p *lightpandaPage) Navigate(ctx context.Context, rawURL string) error {
 		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 	}
-	evCh, unsub := p.proc.Subscribe("Page.loadEventFired")
-	defer unsub()
+	safeTarget := sanitizeSafeURL(rawURL)
+	waiter := cdp.BeginNavigationWait(p.proc, p.sessionID)
+	waiter.SetExpectedURL(rawURL)
+	defer waiter.Close()
 
 	var r struct {
 		FrameID   string `json:"frameId"`
@@ -790,29 +837,12 @@ func (p *lightpandaPage) Navigate(ctx context.Context, rawURL string) error {
 		return err
 	}
 	if r.ErrorText != "" {
-		return &cdp.NavError{URL: sanitizeSafeURL(rawURL), Text: r.ErrorText}
+		return &cdp.NavError{URL: safeTarget, Text: r.ErrorText}
 	}
 	if r.FrameID != "" && r.LoaderID == "" {
 		return nil
 	}
-	for {
-		select {
-		case ev, ok := <-evCh:
-			if !ok {
-				if err := p.proc.Err(); err != nil {
-					return err
-				}
-				return cdp.ErrClosed
-			}
-			if ev.SessionID == p.sessionID {
-				return nil
-			}
-		case <-p.proc.Done():
-			return p.proc.Err()
-		case <-ctx.Done():
-			return fmt.Errorf("engine: navigate %s: %w", sanitizeSafeURL(rawURL), ctx.Err())
-		}
-	}
+	return waiter.Wait(ctx, r.FrameID, r.LoaderID, safeTarget, p.proc.Done(), p.proc.Err)
 }
 
 func sanitizeSafeURL(raw string) string {

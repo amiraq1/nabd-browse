@@ -12,10 +12,14 @@ import (
 )
 
 // ChromiumAdapter implements Engine over the existing internal/cdp pipe launcher.
-type ChromiumAdapter struct{}
+type ChromiumAdapter struct {
+	cache *CapabilityCache
+}
 
 // NewChromiumAdapter constructs the Chromium engine adapter.
-func NewChromiumAdapter() *ChromiumAdapter { return &ChromiumAdapter{} }
+func NewChromiumAdapter() *ChromiumAdapter {
+	return &ChromiumAdapter{cache: NewCapabilityCache()}
+}
 
 // Name returns KindChromium.
 func (a *ChromiumAdapter) Name() Kind { return KindChromium }
@@ -90,8 +94,16 @@ func (a *ChromiumAdapter) Probe(ctx context.Context, c safety.CDPConn) (Capabili
 	if err := c.Call(ctx, "", "Browser.getVersion", nil, &ver); err != nil {
 		return caps, err
 	}
+	if a.cache != nil {
+		if cached, ok := a.cache.Get(KindChromium, ver.Product, "pipe"); ok {
+			return cached, nil
+		}
+	}
 	caps.Version = ver.Product
 	caps.ProtocolVersion = ver.ProtocolVersion
+	if a.cache != nil {
+		a.cache.Set(caps)
+	}
 	return caps, nil
 }
 

@@ -175,9 +175,24 @@ func matchesManagedEngineCmdline(cmdline []byte, profileDir string) bool {
 	args := strings.Split(string(cmdline), "\x00")
 	hasRemotePipe := false
 	hasProfile := false
+	hasServe := false
+	hasDisableMetrics := false
+	hasLPSockInProfile := false
 	for i, a := range args {
 		if a == "--remote-debugging-pipe" {
 			hasRemotePipe = true
+		}
+		if a == "serve" {
+			hasServe = true
+		}
+		if a == "--disable-metrics" {
+			hasDisableMetrics = true
+		}
+		if a == "--unix-socket" && i+1 < len(args) {
+			sock := filepath.Clean(args[i+1])
+			if filepath.Dir(sock) == cleanProfile {
+				hasLPSockInProfile = true
+			}
 		}
 		if strings.HasPrefix(a, "--user-data-dir=") {
 			if filepath.Clean(strings.TrimPrefix(a, "--user-data-dir=")) == cleanProfile {
@@ -189,7 +204,7 @@ func matchesManagedEngineCmdline(cmdline []byte, profileDir string) bool {
 			}
 		}
 	}
-	return hasRemotePipe && hasProfile
+	return (hasRemotePipe && hasProfile) || (hasServe && hasDisableMetrics && hasLPSockInProfile)
 }
 
 func listenVerifiedSocket(sockPath string) (net.Listener, error) {

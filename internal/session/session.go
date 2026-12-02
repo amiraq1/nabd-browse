@@ -72,6 +72,14 @@ func defaultProxyStarter(cfg proxy.Config) (ProxyInstance, error) {
 	return proxy.New(cfg)
 }
 
+type lpProberAdapter struct {
+	prober engine.LightpandaCanaryProber
+}
+
+func (a lpProberAdapter) Probe(ctx context.Context, t egress.Target) error {
+	return a.prober.ProbeCanary(ctx, t.TCPAddr, t.UDPAddr)
+}
+
 type proxyBlockEntry struct {
 	seq    uint64
 	host   string
@@ -251,21 +259,12 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		engineDiag.Source = resCfg.EngineSource
 		if opts.Launcher == nil {
 			switch resCfg.Requested {
-			case engine.KindAuto:
+			case engine.KindAuto, engine.KindLightpanda:
 				sel, selErr := engine.Select(ctx, engCfg, opts.EngineRegistry, engine.DefaultKind)
 				if selErr != nil {
 					return nil, engine.ToSafetyError(selErr)
 				}
 				selectedSel = sel
-			case engine.KindLightpanda:
-				if opts.EgressCheck == nil && opts.EgressProber == nil {
-					return nil, engine.ToSafetyError(&engine.UnsupportedError{
-						Engine:      engine.KindLightpanda,
-						Method:      "egress.Check",
-						Detail:      "Lightpanda egress verification & CDP integration are not yet enabled in Phase C",
-						Remediation: "keep default/chromium for sessions until Phase D/E security gates pass",
-					})
-				}
 			case engine.KindChromium:
 				if resCfg.ChromePath != "" {
 					cdpOpts.ExecPath = resCfg.ChromePath
@@ -279,9 +278,17 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		if opts.OnEngineSelect != nil {
 			opts.OnEngineSelect(engineDiag)
 		}
-		if selectedSel.BinaryPath != "" && engineDiag.SelectedEngine == engine.KindChromium {
+		if selectedSel.BinaryPath != "" {
 			cdpOpts.ExecPath = selectedSel.BinaryPath
 		}
+	}
+	if profMode == ProfilePersistent && engineDiag.SelectedEngine == engine.KindLightpanda {
+		return nil, engine.ToSafetyError(&engine.UnsupportedError{
+			Engine:      engine.KindLightpanda,
+			Method:      "session.Open(profile=persistent)",
+			Detail:      "Lightpanda 1.0.6 does not support persistent --user-data-dir profiles",
+			Remediation: "use profile=ephemeral or select engine=chromium",
+		})
 	}
 	launcher := opts.Launcher
 	if launcher == nil {
@@ -297,7 +304,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 				if opts.OnEngineSelect != nil {
 					opts.OnEngineSelect(engineDiag)
 				}
-				if sel.BinaryPath != "" && sel.Engine.Name() == engine.KindChromium {
+				if sel.BinaryPath != "" {
 					launchCDP.ExecPath = sel.BinaryPath
 				}
 			}
@@ -351,7 +358,17 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		if useNetns {
 			probeCDP.Prefix = egress.NetnsPrefix("")
 		}
-		prober = egress.ChromeProber{Options: probeCDP}
+		if engineDiag.SelectedEngine == engine.KindLightpanda {
+			prober = lpProberAdapter{
+				prober: engine.LightpandaCanaryProber{
+					ExecPath:  probeCDP.ExecPath,
+					Prefix:    probeCDP.Prefix,
+					ExtraArgs: probeCDP.ExtraArgs,
+				},
+			}
+		} else {
+			prober = egress.ChromeProber{Options: probeCDP}
+		}
 	}
 	rep, eErr := egressFn(ctx, egress.Config{
 		Prober:    prober,
@@ -501,13 +518,14 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		return s.isOriginApproved(pr.URL)
 	}
 	guard, err = safety.NewFetchGuard(eng, safety.FetchGuardConfig{
-		SessionID:               page.SessionID(),
-		Mode:                    parsedMode,
-		TrustedProxyAddr:        trustedProxy,
-		ProxyAuthUser:           "nabd",
-		ProxyAuthToken:          authToken,
-		AllowNonGetWithinWindow: windowFn,
-		AllowCrossOrigin:        windowFn,
+		SessionID:                 page.SessionID(),
+		Mode:                      parsedMode,
+		TrustedProxyAddr:          trustedProxy,
+		ProxyAuthUser:             "nabd",
+		ProxyAuthToken:            authToken,
+		AllowEmptyProxyAuthOrigin: engineDiag.SelectedEngine == engine.KindLightpanda,
+		AllowNonGetWithinWindow:   windowFn,
+		AllowCrossOrigin:          windowFn,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: init fetch guard: %w", err)
