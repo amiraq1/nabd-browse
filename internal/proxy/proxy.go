@@ -343,12 +343,20 @@ func reqHost(r *http.Request) string {
 	return host
 }
 
+// VerdictHeader marks a proxy-originated response so a rendered error page can
+// never be mistaken for destination content. It is advisory metadata: the CDP
+// navigation path still correlates internal proxy decisions, because engines
+// may hide response headers from the renderer.
+const VerdictHeader = "X-Nabd-Verdict"
+
 func deny(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrBlocked) {
-		http.Error(w, "blocked by nabd-browse proxy", http.StatusForbidden)
+		w.Header().Set(VerdictHeader, "blocked")
+		http.Error(w, "blocked by nabd-browse proxy (nabd-verdict: blocked)", http.StatusForbidden)
 		return
 	}
-	http.Error(w, "upstream connection failed", http.StatusBadGateway)
+	w.Header().Set(VerdictHeader, "upstream_unavailable")
+	http.Error(w, "upstream connection failed (nabd-verdict: upstream_unavailable)", http.StatusBadGateway)
 }
 
 var hopByHop = []string{
