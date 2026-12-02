@@ -53,7 +53,7 @@ func NewRegistry(engines ...Engine) *Registry {
 
 // DefaultRegistry returns the built-in production engine registry.
 func DefaultRegistry() *Registry {
-	return NewRegistry(NewChromiumAdapter(), NewLightpandaStub())
+	return NewRegistry(NewChromiumAdapter(), NewLightpandaAdapter())
 }
 
 // Get returns the Engine registered for kind.

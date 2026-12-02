@@ -1,0 +1,40 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/run_lp_probe_facts.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:38:34Z
+GIT_SHA: 13de7304841f5e3a84951a0f184784a85edb6a5c (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+FACT 1: unix-socket WS GET / succeeded!
+FACT 2: 2nd WS dial with --cdp-max-connections=1 err=status 503
+EVENT: {"method":"Target.targetCreated","params":{"targetInfo":{"url":"about:blank","title":"","targetId":"FID-0000000001","attached":false,"type":"page","canAccessOpener":false,"browserContextId":"BID-1"}}}
+createTarget raw: map[id:1 result:map[targetId:FID-0000000001]]
+EVENT: {"method":"Target.attachedToTarget","params":{"sessionId":"SID-1","targetInfo":{"url":"about:blank","title":"","targetId":"FID-0000000001","attached":true,"type":"page","canAccessOpener":false,"browserContextId":"BID-1"},"waitingForDebugger":false}}
+attachToTarget raw: map[id:2 result:map[sessionId:SID-1]]
+FACT 3: Fetch.enable result=map[id:4 result:map[] sessionId:SID-1]
+EVENT: {"method":"Page.frameStartedNavigating","params":{"frameId":"FID-0000000001","url":"http://probe.example/ok","loaderId":"LID-0000000001","navigationType":"differentDocument"},"sessionId":"SID-1"}
+EVENT: {"method":"Page.frameStartedLoading","params":{"frameId":"FID-0000000001"},"sessionId":"SID-1"}
+EVENT: {"method":"Fetch.requestPaused","params":{"requestId":"INT-0000000001","frameId":"FID-0000000001","request":{"url":"http://probe.example/ok","method":"GET","hasPostData":false,"initialPriority":"VeryHigh","referrerPolicy":"unsafe-url","headers":{"User-Agent":"Lightpanda/1.0","Sec-Ch-Ua":"\"Lightpanda\";v=\"1\"","Sec-Ch-Ua-Full-Version-List":"\"Lightpanda\";v=\"1.0.6\"","Accept-Language":"en-US,en;q=0.9","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}},"resourceType":"Document","networkId":"LID-0000000001"},"sessionId":"SID-1"}
+EVENT: {"method":"Fetch.authRequired","params":{"requestId":"INT-0000000002","frameId":"FID-0000000001","request":{"url":"http://probe.example/ok","method":"GET","hasPostData":false,"initialPriority":"VeryHigh","referrerPolicy":"unsafe-url","headers":{"User-Agent":"Lightpanda/1.0","Sec-Ch-Ua":"\"Lightpanda\";v=\"1\"","Sec-Ch-Ua-Full-Version-List":"\"Lightpanda\";v=\"1.0.6\"","Accept-Language":"en-US,en;q=0.9","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}},"resourceType":"Document","authChallenge":{"origin":"","source":"Proxy","scheme":"basic","realm":""},"networkId":"LID-0000000001"},"sessionId":"SID-1"}
+EVENT: {"method":"Runtime.executionContextsCleared","params":{},"sessionId":"SID-1"}
+FACT 4: Page.navigate synthetic=map[id:5 result:map[frameId:FID-0000000001 loaderId:LID-0000000001] sessionId:SID-1]
+EVENT: {"method":"Page.frameNavigated","params":{"type":"Navigation","frame":{"id":"FID-0000000001","loaderId":"LID-0000000001","url":"http://probe.example/ok","domainAndRegistry":"","securityOrigin":"http://probe.example","mimeType":"text/html","adFrameStatus":{"adFrameType":"none"},"secureContextType":"InsecureScheme","crossOriginIsolatedContextType":"NotIsolated","gatedAPIFeatures":[]}},"sessionId":"SID-1"}
+EVENT: {"method":"DOM.documentUpdated","params":{},"sessionId":"SID-1"}
+EVENT: {"method":"Page.domContentEventFired","params":{"timestamp":98},"sessionId":"SID-1"}
+EVENT: {"method":"Page.loadEventFired","params":{"timestamp":98},"sessionId":"SID-1"}
+EVENT: {"method":"Page.frameStoppedLoading","params":{"frameId":"FID-0000000001"},"sessionId":"SID-1"}
+EVENT: {"method":"Page.frameStartedNavigating","params":{"frameId":"FID-0000000001","url":"http://127.0.0.1:41133/direct","loaderId":"LID-0000000002","navigationType":"differentDocument"},"sessionId":"SID-1"}
+EVENT: {"method":"Page.frameStartedLoading","params":{"frameId":"FID-0000000001"},"sessionId":"SID-1"}
+EVENT: {"method":"Fetch.requestPaused","params":{"requestId":"INT-0000000003","frameId":"FID-0000000001","request":{"url":"http://127.0.0.1:41133/direct","method":"GET","hasPostData":false,"initialPriority":"VeryHigh","referrerPolicy":"unsafe-url","headers":{"User-Agent":"Lightpanda/1.0","Sec-Ch-Ua":"\"Lightpanda\";v=\"1\"","Sec-Ch-Ua-Full-Version-List":"\"Lightpanda\";v=\"1.0.6\"","Accept-Language":"en-US,en;q=0.9","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}},"resourceType":"Document","networkId":"LID-0000000002"},"sessionId":"SID-1"}
+EVENT: {"method":"Fetch.authRequired","params":{"requestId":"INT-0000000004","frameId":"FID-0000000001","request":{"url":"http://127.0.0.1:41133/direct","method":"GET","hasPostData":false,"initialPriority":"VeryHigh","referrerPolicy":"unsafe-url","headers":{"User-Agent":"Lightpanda/1.0","Sec-Ch-Ua":"\"Lightpanda\";v=\"1\"","Sec-Ch-Ua-Full-Version-List":"\"Lightpanda\";v=\"1.0.6\"","Accept-Language":"en-US,en;q=0.9","Accept":"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8","Sec-Fetch-Site":"none","Sec-Fetch-Mode":"navigate","Sec-Fetch-User":"?1","Sec-Fetch-Dest":"document"}},"resourceType":"Document","authChallenge":{"origin":"","source":"Proxy","scheme":"basic","realm":""},"networkId":"LID-0000000002"},"sessionId":"SID-1"}
+EVENT: {"method":"Runtime.executionContextsCleared","params":{},"sessionId":"SID-1"}
+EVENT: {"method":"Page.frameNavigated","params":{"type":"Navigation","frame":{"id":"FID-0000000001","loaderId":"LID-0000000002","url":"http://127.0.0.1:41133/direct","domainAndRegistry":"","securityOrigin":"http://127.0.0.1:41133","mimeType":"text/html","adFrameStatus":{"adFrameType":"none"},"secureContextType":"InsecureScheme","crossOriginIsolatedContextType":"NotIsolated","gatedAPIFeatures":[]}},"sessionId":"SID-1"}
+EVENT: {"method":"DOM.documentUpdated","params":{},"sessionId":"SID-1"}
+EVENT: {"method":"Page.domContentEventFired","params":{"timestamp":98},"sessionId":"SID-1"}
+FACT 5: Page.navigate 127.0.0.1 canary=map[id:6 result:map[frameId:FID-0000000001 loaderId:LID-0000000002] sessionId:SID-1]
+EVENT: {"method":"Page.loadEventFired","params":{"timestamp":98},"sessionId":"SID-1"}
+EVENT: {"method":"Page.frameStoppedLoading","params":{"frameId":"FID-0000000001"},"sessionId":"SID-1"}
+SUMMARY: proxyHits=4 ch407=2 authEvents=2 authedHits=2 canaryDirectHits=0 targets=[GET http://probe.example/ok auth= GET http://probe.example/ok auth=Basic bmFiZDpzZWNyZXQtdG9rZW4= GET http://127.0.0.1:41133/direct auth= GET http://127.0.0.1:41133/direct auth=Basic bmFiZDpzZWNyZXQtdG9rZW4=] stderr="$time=1796233120541 $scope=note $level=note $msg=\"server running\" path=/tmp/lp-facts-1378715969/cdp.sock max_connections=10064 max_browser_connections=1\n"
+
+=== END ===
+EXIT_CODE=0

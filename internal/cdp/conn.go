@@ -74,13 +74,65 @@ type subscriber struct {
 	dropped    atomic.Int64
 }
 
+type frameTransport interface {
+	readMessage() ([]byte, error)
+	writeMessage(ctx context.Context, payload []byte) error
+	close() error
+}
+
+type pipeTransport struct {
+	w          io.WriteCloser
+	r          io.ReadCloser
+	br         *bufio.Reader
+	maxBytes   int
+	writeTO    time.Duration
+	wmu        sync.Mutex
+}
+
+func newPipeTransport(w io.WriteCloser, r io.ReadCloser, opts ConnOptions) *pipeTransport {
+	return &pipeTransport{
+		w:        w,
+		r:        r,
+		br:       bufio.NewReaderSize(r, 64<<10),
+		maxBytes: opts.MaxMessageBytes,
+		writeTO:  opts.WriteTimeout,
+	}
+}
+
+func (p *pipeTransport) readMessage() ([]byte, error) {
+	return readFrame(p.br, p.maxBytes)
+}
+
+func (p *pipeTransport) writeMessage(ctx context.Context, payload []byte) error {
+	frame := make([]byte, len(payload)+1)
+	copy(frame, payload)
+	frame[len(payload)] = 0
+	p.wmu.Lock()
+	defer p.wmu.Unlock()
+	if d, ok := p.w.(deadliner); ok {
+		dl := time.Now().Add(p.writeTO)
+		if cd, ok := ctx.Deadline(); ok && cd.Before(dl) {
+			dl = cd
+		}
+		_ = d.SetWriteDeadline(dl)
+	}
+	_, err := p.w.Write(frame)
+	return err
+}
+
+func (p *pipeTransport) close() error {
+	err1 := p.w.Close()
+	err2 := p.r.Close()
+	if err1 != nil {
+		return err1
+	}
+	return err2
+}
+
 // Conn is a CDP connection. It is safe for concurrent use.
 type Conn struct {
-	w    io.WriteCloser
-	r    io.ReadCloser
+	tr   frameTransport
 	opts ConnOptions
-
-	wmu sync.Mutex
 
 	mu      sync.Mutex
 	nextID  int64
@@ -93,6 +145,11 @@ type Conn struct {
 // NewConn starts reading from r. w carries commands to Chrome (fd 3) and r
 // carries responses from it (fd 4).
 func NewConn(w io.WriteCloser, r io.ReadCloser, opts ConnOptions) *Conn {
+	opts = normalizeConnOptions(opts)
+	return newConnWithTransport(newPipeTransport(w, r, opts), opts)
+}
+
+func normalizeConnOptions(opts ConnOptions) ConnOptions {
 	if opts.MaxMessageBytes <= 0 {
 		opts.MaxMessageBytes = 64 << 20
 	}
@@ -105,7 +162,18 @@ func NewConn(w io.WriteCloser, r io.ReadCloser, opts ConnOptions) *Conn {
 	if opts.EventBuffer <= 0 {
 		opts.EventBuffer = 256
 	}
-	c := &Conn{w: w, r: r, opts: opts, pending: map[int64]chan reply{}, subs: map[string][]*subscriber{}, done: make(chan struct{})}
+	return opts
+}
+
+func newConnWithTransport(tr frameTransport, opts ConnOptions) *Conn {
+	opts = normalizeConnOptions(opts)
+	c := &Conn{
+		tr:      tr,
+		opts:    opts,
+		pending: map[int64]chan reply{},
+		subs:    map[string][]*subscriber{},
+		done:    make(chan struct{}),
+	}
 	go c.readLoop()
 	return c
 }
@@ -142,9 +210,8 @@ func readFrame(br *bufio.Reader, max int) ([]byte, error) {
 }
 
 func (c *Conn) readLoop() {
-	br := bufio.NewReaderSize(c.r, 64<<10)
 	for {
-		frame, err := readFrame(br, c.opts.MaxMessageBytes)
+		frame, err := c.tr.readMessage()
 		if err != nil {
 			c.fail(err)
 			return
@@ -220,8 +287,7 @@ func (c *Conn) fail(cause error) {
 	for _, ch := range pend {
 		close(ch)
 	}
-	c.w.Close()
-	c.r.Close()
+	_ = c.tr.close()
 }
 
 // Close ends the connection. Pending calls fail with ErrClosed.
@@ -271,18 +337,7 @@ func (c *Conn) Call(ctx context.Context, sessionID, method string, params, resul
 		forget()
 		return fmt.Errorf("cdp: %s: %w", method, ErrMessageTooLarge)
 	}
-	frame = append(frame, 0)
-	c.wmu.Lock()
-	if d, ok := c.w.(deadliner); ok {
-		dl := time.Now().Add(c.opts.WriteTimeout)
-		if cd, ok := ctx.Deadline(); ok && cd.Before(dl) {
-			dl = cd
-		}
-		d.SetWriteDeadline(dl)
-	}
-	_, werr := c.w.Write(frame)
-	c.wmu.Unlock()
-	if werr != nil {
+	if werr := c.tr.writeMessage(ctx, frame); werr != nil {
 		forget()
 		c.fail(werr)
 		return c.Err()

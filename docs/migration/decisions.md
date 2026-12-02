@@ -29,3 +29,19 @@
 - **Decision:** Implemented `Engine`, `Process`, `Capabilities`, `ResolvedConfig`, `SelectionDiagnostic`, `Registry`, `ChromiumAdapter`, and `LightpandaStub` in `internal/engine`, keeping `package nabdbrowse` (`browse.go`) unchanged (`0`-line diff vs Phase A `go doc -all .`).
 - **Egress-First Ordering Preserved:** Config resolution validates unknown engine names fail-closed immediately (`INVALID_ENGINE_CONFIG`), while explicit/default Chromium defers `ProbeBinary` until after `egress.Check` so missing-binary calls under `!nbrowse_dev_bypass` preserve `EGRESS_UNENFORCED` (`TestOpenWithControlDevBypassEgressDisabledInDefaultBuild`). `auto` resolves available binaries before creating engine-specific egress probers.
 
+## DEC-008 (Phase C): Proxy Auth & Credential Hygiene (`Fetch.authRequired` Over 407)
+- **Empirical Finding (`phase-c/03-lp-407-and-ws-facts.txt`):** Passing `--http-proxy http://127.0.0.1:<port>` (WITHOUT inline credentials) to `lightpanda 1.0.6` triggers CDP `Fetch.authRequired` on `407 Proxy Authentication Required`, accepts `Fetch.continueWithAuth` (`ProvideCredentials`), routes both synthetic hosts (`probe.example`) and loopback `127.0.0.1` traffic strictly through the proxy (`canaryDirectHits=0`), and leaves zero credentials in `/proc/<pid>/cmdline`, child env, or logs.
+- **Residual Security Detail:** Unlike Chromium, Lightpanda 1.0.6 sets `authChallenge.origin = ""` alongside `source = "Proxy"`.
+- **Mitigation Implemented:**
+  1. `internal/proxy/proxy.go` now rejects/converts any upstream origin `407 Proxy Authentication Required` response into `502 Bad Gateway` so an arbitrary remote HTTP origin cannot spoof a proxy auth challenge.
+  2. `internal/safety/fetch_guard.go` adds opt-in `AllowEmptyProxyAuthOrigin` (false by default for Chromium; enabled strictly for Lightpanda sessions only after verifying `TrustedProxyAddr` itself is loopback).
+
+## DEC-009 (Phase C): Unix Domain Socket + Netns Cross-Namespace CDP Transport
+- **Empirical Finding (`phase-c/03-lp-407-and-ws-facts.txt`):** `lightpanda serve --unix-socket <abs_path>` (mode `0600`) accepts RFC 6455 WebSocket connections on `GET /` (spike's prior 404 was due to passing the socket path as HTTP `RequestURI`) and enforces `--cdp-max-connections 1` (2nd client gets HTTP `503`). Browser-level CDP calls MUST omit `"sessionId"` (`json:"sessionId,omitempty"`): sending `"sessionId": ""` causes Lightpanda to reject with `-32001 Unknown sessionId`.
+- **Decision:** Prefer `--unix-socket <shortTempDir>/cdp.sock` on POSIX (required to traverse Linux `unshare -Urn` network namespaces cleanly with zero exposed TCP listener) and `--host 127.0.0.1 --port <freePort>` (with bind-race retry) on non-Unix or `PreferTCP=true`. Updated `internal/egress/netns_linux.go` to also rewrite Lightpanda's two-token `--http-proxy <URL>`.
+
+## DEC-010 (Phase C): Allowlisted Child Env & `PR_SET_PDEATHSIG` Thread Semantics
+- **Decision:** Replaced blocklists with strict allowlists: `BuildLightpandaEnv` constructs a minimal allowlisted environment (`PATH`, `LANG`, `LC_ALL`, `TZ`), strips all `HTTP(S)_PROXY`/`ALL_PROXY`/`NO_PROXY` (both cases) and secrets, isolates per-instance `HOME`/`XDG_*`/`TMPDIR` under `0700` `nb-lp-*`, and forces `LIGHTPANDA_DISABLE_TELEMETRY=true`. `allowedLPExtraFlags` rejects Chromium flags and unsafe options fail closed.
+- **Supervision:** Pinned `cmd.Start()` and `cmd.Wait()` onto the same `runtime.LockOSThread()` goroutine on Linux so `PR_SET_PDEATHSIG=SIGKILL` cannot spuriously kill the child if Go migrates goroutines between OS threads.
+
+

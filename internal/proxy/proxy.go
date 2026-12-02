@@ -420,6 +420,13 @@ func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 	stripHopByHop(resp.Header)
+	// Upstream origins must never spoof 407 Proxy Authentication Required back to
+	// the browser (especially engines like Lightpanda where Fetch.authRequired
+	// leaves authChallenge.origin empty for Source="Proxy").
+	if resp.StatusCode == http.StatusProxyAuthRequired {
+		http.Error(w, "upstream sent unexpected 407 proxy challenge", http.StatusBadGateway)
+		return
+	}
 	for k, v := range resp.Header {
 		w.Header()[k] = v
 	}

@@ -130,7 +130,8 @@ func bringUpLoopback() error {
 
 func requestedProxyListenAddr(childArgs []string) (argIdx int, listenAddr string) {
 	argIdx = -1
-	for i, arg := range childArgs {
+	for i := 0; i < len(childArgs); i++ {
+		arg := childArgs[i]
 		if strings.HasPrefix(arg, "--proxy-server=") {
 			raw := strings.TrimPrefix(arg, "--proxy-server=")
 			if u, err := url.Parse(raw); err == nil && u.Host != "" {
@@ -140,8 +141,33 @@ func requestedProxyListenAddr(childArgs []string) (argIdx int, listenAddr string
 			}
 			return i, "127.0.0.1:0"
 		}
+		if arg == "--http-proxy" && i+1 < len(childArgs) {
+			raw := childArgs[i+1]
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				if _, port, err := net.SplitHostPort(u.Host); err == nil && port != "" && port != "0" {
+					return i + 1, u.Host
+				}
+			}
+			return i + 1, "127.0.0.1:0"
+		}
 	}
 	return -1, "127.0.0.1:0"
+}
+
+func rewriteProxyArgAt(childArgs []string, proxyIdx int, bridgeURL string) {
+	if proxyIdx < 0 || proxyIdx >= len(childArgs) {
+		return
+	}
+	if strings.HasPrefix(childArgs[proxyIdx], "--proxy-server=") {
+		want := "--proxy-server=" + bridgeURL
+		if childArgs[proxyIdx] != want {
+			childArgs[proxyIdx] = want
+		}
+		return
+	}
+	if childArgs[proxyIdx] != bridgeURL {
+		childArgs[proxyIdx] = bridgeURL
+	}
 }
 
 func forwardBridgeConn(tcpConn net.Conn, sockPath string) {
@@ -204,9 +230,7 @@ func runNetnsWrapper() {
 			}
 		}()
 
-		if proxyIdx >= 0 && childArgs[proxyIdx] != fmt.Sprintf("--proxy-server=http://127.0.0.1:%d", bridgePort) {
-			childArgs[proxyIdx] = fmt.Sprintf("--proxy-server=http://127.0.0.1:%d", bridgePort)
-		}
+		rewriteProxyArgAt(childArgs, proxyIdx, fmt.Sprintf("http://127.0.0.1:%d", bridgePort))
 	}
 
 	cmd := exec.Command(childArgs[0], childArgs[1:]...)

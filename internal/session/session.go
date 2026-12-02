@@ -258,17 +258,13 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 				}
 				selectedSel = sel
 			case engine.KindLightpanda:
-				reg := opts.EngineRegistry
-				if reg == nil {
-					reg = engine.DefaultRegistry()
-				}
-				eng, ok := reg.Get(engine.KindLightpanda)
-				if !ok {
-					return nil, engine.ToSafetyError(&engine.UnsupportedError{Engine: engine.KindLightpanda, Detail: "engine not registered"})
-				}
-				if _, isStub := eng.(*engine.LightpandaStub); isStub {
-					_, stubErr := eng.ProbeBinary(ctx, resCfg)
-					return nil, engine.ToSafetyError(stubErr)
+				if opts.EgressCheck == nil && opts.EgressProber == nil {
+					return nil, engine.ToSafetyError(&engine.UnsupportedError{
+						Engine:      engine.KindLightpanda,
+						Method:      "egress.Check",
+						Detail:      "Lightpanda egress verification & CDP integration are not yet enabled in Phase C",
+						Remediation: "keep default/chromium for sessions until Phase D/E security gates pass",
+					})
 				}
 			case engine.KindChromium:
 				if resCfg.ChromePath != "" {

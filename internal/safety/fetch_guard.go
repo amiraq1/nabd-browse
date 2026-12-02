@@ -50,6 +50,11 @@ type FetchGuardConfig struct {
 	TrustedProxyAddr string
 	ProxyAuthUser    string
 	ProxyAuthToken   string
+	// AllowEmptyProxyAuthOrigin permits Fetch.authRequired proxy auth when
+	// AuthChallenge.Source == "Proxy" and AuthChallenge.Origin is empty (as emitted
+	// by Lightpanda 1.0.6), provided TrustedProxyAddr itself is loopback and upstream
+	// 407 challenges are stripped by internal/proxy. Defaults to false.
+	AllowEmptyProxyAuthOrigin bool
 	// BlockUnauthorizedCrossOrigin blocks cross-origin subresources/navigations
 	// when PageOrigin is set unless AllowCrossOrigin returns true.
 	BlockUnauthorizedCrossOrigin bool
@@ -383,7 +388,19 @@ func (g *FetchGuard) shouldProvideProxyAuth(ar authRequiredWire) bool {
 	if !strings.EqualFold(strings.TrimSpace(ar.AuthChallenge.Scheme), "Basic") {
 		return false
 	}
+	if g.cfg.AllowEmptyProxyAuthOrigin && strings.TrimSpace(ar.AuthChallenge.Origin) == "" {
+		return isLoopbackProxyAddr(g.cfg.TrustedProxyAddr)
+	}
 	return matchesTrustedProxyOrigin(ar.AuthChallenge.Origin, g.cfg.TrustedProxyAddr)
+}
+
+func isLoopbackProxyAddr(trustedAddr string) bool {
+	tHost, tPort, err := net.SplitHostPort(strings.TrimSpace(trustedAddr))
+	if err != nil || tPort == "" {
+		return false
+	}
+	tIP, err := netip.ParseAddr(strings.Trim(tHost, "[]"))
+	return err == nil && tIP.IsLoopback()
 }
 
 func matchesTrustedProxyOrigin(challengeOrigin, trustedAddr string) bool {

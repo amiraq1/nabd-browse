@@ -40,6 +40,16 @@ func TestParseNetnsArgsAndProxyAddr(t *testing.T) {
 	if idxZero != 1 || addrZero != "127.0.0.1:0" {
 		t.Fatalf("zero port = (%d, %q)", idxZero, addrZero)
 	}
+
+	lpChild := []string{"lightpanda", "serve", "--http-proxy", "http://127.0.0.1:42345", "--disable-metrics"}
+	lpIdx, lpAddr := requestedProxyListenAddr(lpChild)
+	if lpIdx != 3 || lpAddr != "127.0.0.1:42345" {
+		t.Fatalf("lightpanda requestedProxyListenAddr = (%d, %q), want (3, 127.0.0.1:42345)", lpIdx, lpAddr)
+	}
+	rewriteProxyArgAt(lpChild, lpIdx, "http://127.0.0.1:50001")
+	if lpChild[2] != "--http-proxy" || lpChild[3] != "http://127.0.0.1:50001" {
+		t.Fatalf("unexpected rewritten lightpanda proxy args: %v", lpChild)
+	}
 }
 
 func TestForwardBridgeConnHalfClose(t *testing.T) {

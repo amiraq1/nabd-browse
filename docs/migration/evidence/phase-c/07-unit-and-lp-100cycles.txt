@@ -1,0 +1,439 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_c_verify.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:47:29Z
+GIT_SHA: 13de7304841f5e3a84951a0f184784a85edb6a5c (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== 1. Go vet (Linux & Windows) ===
+=== 2. Layer-4 & dependency check ===
+=== 3. Unit tests (-short -race, NO browser required) ===
+=== RUN   TestArgsHardened
+--- PASS: TestArgsHardened (0.00s)
+=== RUN   TestArgsNoSandboxIsExplicit
+--- PASS: TestArgsNoSandboxIsExplicit (0.00s)
+=== RUN   TestArgsProbeNoProxy
+--- PASS: TestArgsProbeNoProxy (0.00s)
+=== RUN   TestArgsRequireLoopbackProxy
+--- PASS: TestArgsRequireLoopbackProxy (0.00s)
+=== RUN   TestArgsRejectOverrides
+--- PASS: TestArgsRejectOverrides (0.00s)
+=== RUN   TestArgsRejectOverridesCaseInsensitive
+--- PASS: TestArgsRejectOverridesCaseInsensitive (0.00s)
+=== RUN   TestCallRoundTripAndSession
+--- PASS: TestCallRoundTripAndSession (0.00s)
+=== RUN   TestConcurrentCallsOutOfOrder
+--- PASS: TestConcurrentCallsOutOfOrder (0.00s)
+=== RUN   TestProtocolErrorIsTyped
+--- PASS: TestProtocolErrorIsTyped (0.00s)
+=== RUN   TestEventsSubscribeUnsubscribeAndClose
+--- PASS: TestEventsSubscribeUnsubscribeAndClose (0.01s)
+=== RUN   TestSlowSubscriberDoesNotBlock
+--- PASS: TestSlowSubscriberDoesNotBlock (0.02s)
+=== RUN   TestContextTimeoutThenLateReplyIgnored
+--- PASS: TestContextTimeoutThenLateReplyIgnored (0.10s)
+=== RUN   TestDefaultTimeoutApplies
+--- PASS: TestDefaultTimeoutApplies (0.15s)
+=== RUN   TestRemoteEOFFailsPendingAndFutureCalls
+--- PASS: TestRemoteEOFFailsPendingAndFutureCalls (0.00s)
+=== RUN   TestCloseFailsPending
+--- PASS: TestCloseFailsPending (0.00s)
+=== RUN   TestOversizeInboundClosesConnection
+--- PASS: TestOversizeInboundClosesConnection (0.00s)
+=== RUN   TestLargeValidMessageAcrossBufferBoundary
+--- PASS: TestLargeValidMessageAcrossBufferBoundary (0.14s)
+=== RUN   TestMalformedJSONClosesWithProtocolError
+--- PASS: TestMalformedJSONClosesWithProtocolError (0.00s)
+=== RUN   TestPartialFrameAtEOF
+--- PASS: TestPartialFrameAtEOF (0.00s)
+=== RUN   TestEmptyFramesAndUnknownIDsIgnored
+--- PASS: TestEmptyFramesAndUnknownIDsIgnored (0.01s)
+=== RUN   TestOutboundOversizeIsRejectedWithoutClosing
+--- PASS: TestOutboundOversizeIsRejectedWithoutClosing (0.00s)
+=== RUN   TestWriteFailureClosesConnection
+--- PASS: TestWriteFailureClosesConnection (0.00s)
+=== RUN   TestWriteTimeoutWithDeadlineConn
+--- PASS: TestWriteTimeoutWithDeadlineConn (0.10s)
+=== RUN   TestWriteTimeoutWhenPeerNeverReads
+--- PASS: TestWriteTimeoutWhenPeerNeverReads (0.42s)
+=== RUN   TestLaunchNavigateEvalAndCleanup
+    integration_test.go:54: integration test (needs a real engine); skipped with -short
+--- SKIP: TestLaunchNavigateEvalAndCleanup (0.00s)
+=== RUN   TestEngineCrashIsDetected
+    integration_test.go:96: integration test (needs a real engine); skipped with -short
+--- SKIP: TestEngineCrashIsDetected (0.00s)
+=== RUN   TestStartFailureReportsStderrAndCleansUp
+--- PASS: TestStartFailureReportsStderrAndCleansUp (0.01s)
+=== RUN   TestNoTCPDebugPortOnLoopback
+    integration_test.go:254: integration test (needs a real engine); skipped with -short
+--- SKIP: TestNoTCPDebugPortOnLoopback (0.00s)
+=== RUN   TestIdleEngineBackgroundTraffic
+    integration_test.go:407: integration test (needs a real engine); skipped with -short
+--- SKIP: TestIdleEngineBackgroundTraffic (0.00s)
+=== RUN   TestIdleEngineBackgroundTrafficControl
+    integration_test.go:435: set NABD_BG_CONTROL=1 to run the comparative control
+--- SKIP: TestIdleEngineBackgroundTrafficControl (0.00s)
+=== RUN   TestIdleEngineBackgroundTrafficExperiment
+    integration_test.go:466: set NABD_BG_EXTRA=--flag1;--flag2 to run the exploratory experiment
+--- SKIP: TestIdleEngineBackgroundTrafficExperiment (0.00s)
+=== RUN   TestStartCleansTempDirOnPipeFailure
+--- PASS: TestStartCleansTempDirOnPipeFailure (0.81s)
+=== RUN   TestCloseDoesNotKillAfterProcessExited
+--- PASS: TestCloseDoesNotKillAfterProcessExited (0.00s)
+=== RUN   TestNavigateTimeoutAndSanitizedErrors
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/no_deadline_uses_DefaultTimeout_and_strips_query
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/NavError_strips_query_and_credentials
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/dropped_load_event_wakes_Navigate_instead_of_hanging
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/Eval_exception_does_not_leak_raw_page_exception
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/F08_fragment_Navigate_with_frameId_and_empty_loaderId_returns_without_waiting
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/F11_NewPage_closes_TargetID_when_attachToTarget_or_Page.enable_fails
+--- PASS: TestNavigateTimeoutAndSanitizedErrors (0.13s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/no_deadline_uses_DefaultTimeout_and_strips_query (0.10s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/NavError_strips_query_and_credentials (0.00s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/dropped_load_event_wakes_Navigate_instead_of_hanging (0.00s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/Eval_exception_does_not_leak_raw_page_exception (0.00s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/F08_fragment_Navigate_with_frameId_and_empty_loaderId_returns_without_waiting (0.00s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/F11_NewPage_closes_TargetID_when_attachToTarget_or_Page.enable_fails (0.01s)
+=== RUN   TestDialWSLoopbackTCPFragmentationPingAndMaxSize
+--- PASS: TestDialWSLoopbackTCPFragmentationPingAndMaxSize (0.08s)
+=== RUN   TestDialWSUnixSocketAndWsUnixDiscoveryURL
+--- PASS: TestDialWSUnixSocketAndWsUnixDiscoveryURL (0.01s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	3.110s
+=== RUN   TestResolveConfigPrecedenceAndSources
+--- PASS: TestResolveConfigPrecedenceAndSources (0.01s)
+=== RUN   TestResolveConfigValidationAndRejection
+--- PASS: TestResolveConfigValidationAndRejection (0.00s)
+=== RUN   TestSelectExplicitNeverFallsBackAndAutoOrderDiagnostics
+--- PASS: TestSelectExplicitNeverFallsBackAndAutoOrderDiagnostics (0.00s)
+=== RUN   TestChromiumAdapterProbeBinaryAndCapabilities
+--- PASS: TestChromiumAdapterProbeBinaryAndCapabilities (0.00s)
+=== RUN   TestToSafetyErrorMapping
+--- PASS: TestToSafetyErrorMapping (0.00s)
+=== RUN   TestLightpandaLive100CyclesNoLeaks
+    lightpanda_integration_test.go:78: skipping live lightpanda integration test in -short mode
+--- SKIP: TestLightpandaLive100CyclesNoLeaks (0.00s)
+=== RUN   TestLightpandaLiveCrashDetectionEnvPoisoningAndConnLimit
+    lightpanda_integration_test.go:161: skipping live lightpanda integration test in -short mode
+--- SKIP: TestLightpandaLiveCrashDetectionEnvPoisoningAndConnLimit (0.00s)
+=== RUN   TestValidateLightpandaBinaryChecksArchInterpAndPerms
+--- PASS: TestValidateLightpandaBinaryChecksArchInterpAndPerms (0.00s)
+=== RUN   TestBuildLightpandaArgsStrictSecurityPolicy
+--- PASS: TestBuildLightpandaArgsStrictSecurityPolicy (0.00s)
+=== RUN   TestBuildLightpandaEnvAllowlistAndTelemetryForced
+--- PASS: TestBuildLightpandaEnvAllowlistAndTelemetryForced (0.01s)
+=== RUN   TestRedactSecretsAndEarlyExitStderrTail
+--- PASS: TestRedactSecretsAndEarlyExitStderrTail (0.03s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/engine	1.142s
+=== RUN   TestClassify
+--- PASS: TestClassify (0.00s)
+=== RUN   TestClassifyInvalidAndZoned
+--- PASS: TestClassifyInvalidAndZoned (0.00s)
+=== RUN   TestLoopbackBlockedInDefaultBuild
+--- PASS: TestLoopbackBlockedInDefaultBuild (0.00s)
+=== RUN   TestHostEndsInNumber
+--- PASS: TestHostEndsInNumber (0.00s)
+=== RUN   TestAllowedPublicIsDialedByVerifiedIP
+--- PASS: TestAllowedPublicIsDialedByVerifiedIP (0.07s)
+=== RUN   TestBlockedDestinationsNeverDial
+--- PASS: TestBlockedDestinationsNeverDial (0.06s)
+=== RUN   TestLiteralAndNumericHostsBlockedWithoutResolving
+--- PASS: TestLiteralAndNumericHostsBlockedWithoutResolving (0.08s)
+=== RUN   TestDNSRebindingIsPinned
+--- PASS: TestDNSRebindingIsPinned (0.01s)
+=== RUN   TestRedirectToLoopbackIsBlocked
+--- PASS: TestRedirectToLoopbackIsBlocked (0.01s)
+=== RUN   TestConnectTunnelAllowedAndBlocked
+--- PASS: TestConnectTunnelAllowedAndBlocked (0.03s)
+=== RUN   TestFailureModes
+=== RUN   TestFailureModes/resolver_error_is_blocked
+=== RUN   TestFailureModes/empty_answer_is_blocked
+=== RUN   TestFailureModes/dial_failure_is_502_not_403
+=== RUN   TestFailureModes/non-proxy_request_is_400
+=== RUN   TestFailureModes/on-decision_callback
+=== RUN   TestFailureModes/decision_log_is_bounded
+--- PASS: TestFailureModes (0.08s)
+    --- PASS: TestFailureModes/resolver_error_is_blocked (0.01s)
+    --- PASS: TestFailureModes/empty_answer_is_blocked (0.01s)
+    --- PASS: TestFailureModes/dial_failure_is_502_not_403 (0.01s)
+    --- PASS: TestFailureModes/non-proxy_request_is_400 (0.01s)
+    --- PASS: TestFailureModes/on-decision_callback (0.01s)
+    --- PASS: TestFailureModes/decision_log_is_bounded (0.04s)
+=== RUN   TestCloseClosesTunnelsAndListener
+--- PASS: TestCloseClosesTunnelsAndListener (0.01s)
+=== RUN   TestProxyAuth
+--- PASS: TestProxyAuth (0.05s)
+=== RUN   TestConcurrentPostDecisionsAccurate
+--- PASS: TestConcurrentPostDecisionsAccurate (0.04s)
+=== RUN   TestHopByHopStrippedFromResponse
+--- PASS: TestHopByHopStrippedFromResponse (0.01s)
+=== RUN   TestProxyUnixSocket_BasicAndCleanup
+--- PASS: TestProxyUnixSocket_BasicAndCleanup (0.01s)
+=== RUN   TestProxyUnixSocket_ParentDirValidation
+--- PASS: TestProxyUnixSocket_ParentDirValidation (0.00s)
+=== RUN   TestProxy_TestOriginHandler
+--- PASS: TestProxy_TestOriginHandler (0.01s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	1.571s
+=== RUN   TestApprovalLifecycleAndTupleBinding
+--- PASS: TestApprovalLifecycleAndTupleBinding (0.00s)
+=== RUN   TestApprovalTupleMismatchInvalidatesImmediately
+=== RUN   TestApprovalTupleMismatchInvalidatesImmediately/fingerprint
+=== RUN   TestApprovalTupleMismatchInvalidatesImmediately/url
+=== RUN   TestApprovalTupleMismatchInvalidatesImmediately/ref
+=== RUN   TestApprovalTupleMismatchInvalidatesImmediately/action
+=== RUN   TestApprovalTupleMismatchInvalidatesImmediately/snapshot_id
+=== RUN   TestApprovalTupleMismatchInvalidatesImmediately/target_id
+=== RUN   TestApprovalTupleMismatchInvalidatesImmediately/session_id
+--- PASS: TestApprovalTupleMismatchInvalidatesImmediately (0.00s)
+    --- PASS: TestApprovalTupleMismatchInvalidatesImmediately/fingerprint (0.00s)
+    --- PASS: TestApprovalTupleMismatchInvalidatesImmediately/url (0.00s)
+    --- PASS: TestApprovalTupleMismatchInvalidatesImmediately/ref (0.00s)
+    --- PASS: TestApprovalTupleMismatchInvalidatesImmediately/action (0.00s)
+    --- PASS: TestApprovalTupleMismatchInvalidatesImmediately/snapshot_id (0.00s)
+    --- PASS: TestApprovalTupleMismatchInvalidatesImmediately/target_id (0.00s)
+    --- PASS: TestApprovalTupleMismatchInvalidatesImmediately/session_id (0.00s)
+=== RUN   TestApprovalExpiryRejectionAndEntropyFailure
+--- PASS: TestApprovalExpiryRejectionAndEntropyFailure (0.00s)
+=== RUN   TestApprovalConcurrentSingleUse
+--- PASS: TestApprovalConcurrentSingleUse (0.00s)
+=== RUN   TestF12ApprovalStorePrunesExpiredAndConsumedBoundsMemory
+--- PASS: TestF12ApprovalStorePrunesExpiredAndConsumedBoundsMemory (4.25s)
+=== RUN   TestClassifyFailClosedAndDeniedActions
+=== RUN   TestClassifyFailClosedAndDeniedActions/unknown_mode
+=== RUN   TestClassifyFailClosedAndDeniedActions/empty_mode
+=== RUN   TestClassifyFailClosedAndDeniedActions/unknown_action
+=== RUN   TestClassifyFailClosedAndDeniedActions/empty_action
+=== RUN   TestClassifyFailClosedAndDeniedActions/eval_excluded
+=== RUN   TestClassifyFailClosedAndDeniedActions/upload_denied
+=== RUN   TestClassifyFailClosedAndDeniedActions/file_chooser_denied
+=== RUN   TestClassifyFailClosedAndDeniedActions/download_denied
+=== RUN   TestClassifyFailClosedAndDeniedActions/file_input_denied
+=== RUN   TestClassifyFailClosedAndDeniedActions/fill_form_file_input_denied
+=== RUN   TestClassifyFailClosedAndDeniedActions/goto_file_scheme
+=== RUN   TestClassifyFailClosedAndDeniedActions/goto_chrome_scheme
+=== RUN   TestClassifyFailClosedAndDeniedActions/goto_devtools_scheme
+=== RUN   TestClassifyFailClosedAndDeniedActions/goto_blob_scheme
+=== RUN   TestClassifyFailClosedAndDeniedActions/goto_data_scheme
+=== RUN   TestClassifyFailClosedAndDeniedActions/goto_userinfo_credentials
+--- PASS: TestClassifyFailClosedAndDeniedActions (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/unknown_mode (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/empty_mode (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/unknown_action (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/empty_action (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/eval_excluded (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/upload_denied (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/file_chooser_denied (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/download_denied (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/file_input_denied (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/fill_form_file_input_denied (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/goto_file_scheme (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/goto_chrome_scheme (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/goto_devtools_scheme (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/goto_blob_scheme (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/goto_data_scheme (0.00s)
+    --- PASS: TestClassifyFailClosedAndDeniedActions/goto_userinfo_credentials (0.00s)
+=== RUN   TestClassifyReadOnlyMode
+--- PASS: TestClassifyReadOnlyMode (0.00s)
+=== RUN   TestClassifySensitiveSignalsAndKeywords
+=== RUN   TestClassifySensitiveSignalsAndKeywords/password_input
+=== RUN   TestClassifySensitiveSignalsAndKeywords/cc-number_autocomplete
+=== RUN   TestClassifySensitiveSignalsAndKeywords/one-time-code_autocomplete
+=== RUN   TestClassifySensitiveSignalsAndKeywords/current-password_autocomplete
+=== RUN   TestClassifySensitiveSignalsAndKeywords/new-password_autocomplete
+=== RUN   TestClassifySensitiveSignalsAndKeywords/fill_form_mixed_sensitive
+=== RUN   TestClassifySensitiveSignalsAndKeywords/Arabic_payment_with_diacritics
+=== RUN   TestClassifySensitiveSignalsAndKeywords/Arabic_login_button
+=== RUN   TestClassifySensitiveSignalsAndKeywords/Arabic_OTP_label
+=== RUN   TestClassifySensitiveSignalsAndKeywords/English_checkout
+=== RUN   TestClassifySensitiveSignalsAndKeywords/English_delete
+=== RUN   TestClassifySensitiveSignalsAndKeywords/cross-origin_submit
+=== RUN   TestClassifySensitiveSignalsAndKeywords/non-GET_method
+=== RUN   TestClassifySensitiveSignalsAndKeywords/screenshot_on_password_page
+=== RUN   TestClassifySensitiveSignalsAndKeywords/screenshot_on_Arabic_login_page
+=== RUN   TestClassifySensitiveSignalsAndKeywords/screenshot_on_checkout_path
+=== RUN   TestClassifySensitiveSignalsAndKeywords/uncertainty_escalates_to_approve
+=== RUN   TestClassifySensitiveSignalsAndKeywords/uncertainty_on_read_escalates_to_approve
+--- PASS: TestClassifySensitiveSignalsAndKeywords (0.01s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/password_input (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/cc-number_autocomplete (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/one-time-code_autocomplete (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/current-password_autocomplete (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/new-password_autocomplete (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/fill_form_mixed_sensitive (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/Arabic_payment_with_diacritics (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/Arabic_login_button (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/Arabic_OTP_label (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/English_checkout (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/English_delete (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/cross-origin_submit (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/non-GET_method (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/screenshot_on_password_page (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/screenshot_on_Arabic_login_page (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/screenshot_on_checkout_path (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/uncertainty_escalates_to_approve (0.00s)
+    --- PASS: TestClassifySensitiveSignalsAndKeywords/uncertainty_on_read_escalates_to_approve (0.00s)
+=== RUN   TestClassifyBenignAllowAndCustomPolicyOnlyTightens
+--- PASS: TestClassifyBenignAllowAndCustomPolicyOnlyTightens (0.00s)
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/Arabic_ZWNJ_evasion
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/ASCII_ZWNJ_evasion
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/ASCII_ZWSP/RLO/BOM/LRI/soft-hyphen_evasion
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/Arabic_Presentation_Forms-B_payment
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/Arabic_Presentation_Forms-B_with_diacritic_form
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/Arabic_Presentation_Forms-A_ligature_+_Persian_letters
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/Arabic_Presentation_Forms-A_alef_wasla_checkout
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/Screenshot_title_with_ZWNJ_evasion
+=== RUN   TestF02ClassifierCfAndArabicPresentationForms/ReadOnly_screenshot_title_with_ZWNJ_evasion
+--- PASS: TestF02ClassifierCfAndArabicPresentationForms (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/Arabic_ZWNJ_evasion (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/ASCII_ZWNJ_evasion (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/ASCII_ZWSP/RLO/BOM/LRI/soft-hyphen_evasion (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/Arabic_Presentation_Forms-B_payment (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/Arabic_Presentation_Forms-B_with_diacritic_form (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/Arabic_Presentation_Forms-A_ligature_+_Persian_letters (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/Arabic_Presentation_Forms-A_alef_wasla_checkout (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/Screenshot_title_with_ZWNJ_evasion (0.00s)
+    --- PASS: TestF02ClassifierCfAndArabicPresentationForms/ReadOnly_screenshot_title_with_ZWNJ_evasion (0.00s)
+=== RUN   TestFetchGuardEnforcesSchemesMethodsAndCrossOrigin
+--- PASS: TestFetchGuardEnforcesSchemesMethodsAndCrossOrigin (0.02s)
+=== RUN   TestFetchGuardAuthRequiredTrustedProxyOnly
+--- PASS: TestFetchGuardAuthRequiredTrustedProxyOnly (0.01s)
+=== RUN   TestFetchGuardErrorPathsAndReadOnlyMutationWindow
+--- PASS: TestFetchGuardErrorPathsAndReadOnlyMutationWindow (0.00s)
+=== RUN   TestFetchGuardWithRealCDPConn
+--- PASS: TestFetchGuardWithRealCDPConn (0.01s)
+=== RUN   TestF05AndF12FetchGuardOpenCtxDecoupleAndRingEviction
+--- PASS: TestF05AndF12FetchGuardOpenCtxDecoupleAndRingEviction (1.23s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/safety	6.590s
+=== RUN   TestSessionOpenEngineSelectionFallbackAndFailurePolicy
+2026/12/02 20:48:27 WARN browser engine fallback applied at startup requested_engine=auto selected_engine=lightpanda default_engine=chromium source=api reason="chromium: engine \"chromium\" unavailable: no chrome installed" attempts=2
+--- PASS: TestSessionOpenEngineSelectionFallbackAndFailurePolicy (0.01s)
+=== RUN   TestLinuxMemoryReaderCurrentProcessAndCgroupPriority
+--- PASS: TestLinuxMemoryReaderCurrentProcessAndCgroupPriority (0.06s)
+=== RUN   TestParseSMAPSRollupAndSMAPSFixtures
+--- PASS: TestParseSMAPSRollupAndSMAPSFixtures (0.00s)
+=== RUN   TestParseProcStatPPIDAndCgroup
+--- PASS: TestParseProcStatPPIDAndCgroup (0.01s)
+=== RUN   TestPlatformMemoryReaderNonLinuxReturnsUnsupported
+    memory_test.go:77: linux supports /proc PSS
+--- SKIP: TestPlatformMemoryReaderNonLinuxReturnsUnsupported (0.00s)
+=== RUN   TestOpenRejectsUnenforcedEgressBeforeProxyOrLauncher
+--- PASS: TestOpenRejectsUnenforcedEgressBeforeProxyOrLauncher (0.00s)
+=== RUN   TestOpenDevBypassDisabledInDefaultBuild
+--- PASS: TestOpenDevBypassDisabledInDefaultBuild (0.85s)
+=== RUN   TestOpenWiresProxyAuthAndFetchGuardAndHidesToken
+--- PASS: TestOpenWiresProxyAuthAndFetchGuardAndHidesToken (0.00s)
+=== RUN   TestOpenFetchGuardReceivesSameProxyAddrAndToken
+--- PASS: TestOpenFetchGuardReceivesSameProxyAddrAndToken (0.00s)
+=== RUN   TestOpenCleansUpResourcesOnLaunchOrGuardFailure
+=== RUN   TestOpenCleansUpResourcesOnLaunchOrGuardFailure/engine_launch_failure_closes_proxy_and_deletes_ephemeral_dir
+=== RUN   TestOpenCleansUpResourcesOnLaunchOrGuardFailure/FetchGuard_start_failure_closes_engine,_proxy,_and_ephemeral_dir
+=== RUN   TestOpenCleansUpResourcesOnLaunchOrGuardFailure/audit_start_failure_rolls_back_and_preserves_persistent_profile
+--- PASS: TestOpenCleansUpResourcesOnLaunchOrGuardFailure (0.01s)
+    --- PASS: TestOpenCleansUpResourcesOnLaunchOrGuardFailure/engine_launch_failure_closes_proxy_and_deletes_ephemeral_dir (0.00s)
+    --- PASS: TestOpenCleansUpResourcesOnLaunchOrGuardFailure/FetchGuard_start_failure_closes_engine,_proxy,_and_ephemeral_dir (0.00s)
+    --- PASS: TestOpenCleansUpResourcesOnLaunchOrGuardFailure/audit_start_failure_rolls_back_and_preserves_persistent_profile (0.00s)
+=== RUN   TestMonitorEngineCrashIdleTimeoutAndMemoryLimit
+=== RUN   TestMonitorEngineCrashIdleTimeoutAndMemoryLimit/engine_crash_marks_ENGINE_CRASH_without_relaunch
+=== RUN   TestMonitorEngineCrashIdleTimeoutAndMemoryLimit/idle_timeout_marks_IDLE_TIMEOUT_and_deletes_ephemeral_profile
+=== RUN   TestMonitorEngineCrashIdleTimeoutAndMemoryLimit/memory_limit_exceeded_marks_MEMORY_LIMIT
+=== RUN   TestMonitorEngineCrashIdleTimeoutAndMemoryLimit/unmeasurable_memory_fails_closed_as_MEMORY_LIMIT
+--- PASS: TestMonitorEngineCrashIdleTimeoutAndMemoryLimit (0.11s)
+    --- PASS: TestMonitorEngineCrashIdleTimeoutAndMemoryLimit/engine_crash_marks_ENGINE_CRASH_without_relaunch (0.01s)
+    --- PASS: TestMonitorEngineCrashIdleTimeoutAndMemoryLimit/idle_timeout_marks_IDLE_TIMEOUT_and_deletes_ephemeral_profile (0.04s)
+    --- PASS: TestMonitorEngineCrashIdleTimeoutAndMemoryLimit/memory_limit_exceeded_marks_MEMORY_LIMIT (0.04s)
+    --- PASS: TestMonitorEngineCrashIdleTimeoutAndMemoryLimit/unmeasurable_memory_fails_closed_as_MEMORY_LIMIT (0.02s)
+=== RUN   TestConcurrentTouchCheckAliveAndCloseAndCleanupErrors
+--- PASS: TestConcurrentTouchCheckAliveAndCloseAndCleanupErrors (0.01s)
+=== RUN   TestF05OpenCtxCancelKeepsFetchGuardAliveAndScopedWindowBlocksCrossOrigin
+--- PASS: TestF05OpenCtxCancelKeepsFetchGuardAliveAndScopedWindowBlocksCrossOrigin (0.01s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/session	2.157s
+=== RUN   TestStaleRefAndLiveFingerprintValidation
+--- PASS: TestStaleRefAndLiveFingerprintValidation (0.01s)
+=== RUN   TestApprovalRequiredStaleAndSuccess
+--- PASS: TestApprovalRequiredStaleAndSuccess (0.00s)
+=== RUN   TestFillFormPreValidationAndPartialFailureAndSecretIsolation
+--- PASS: TestFillFormPreValidationAndPartialFailureAndSecretIsolation (0.01s)
+=== RUN   TestUnknownOutcomeLockReadsAllowedAndExplicitResolve
+--- PASS: TestUnknownOutcomeLockReadsAllowedAndExplicitResolve (0.00s)
+=== RUN   TestConcurrentMutationsBlockedByUnknownOutcomeUnderRace
+--- PASS: TestConcurrentMutationsBlockedByUnknownOutcomeUnderRace (0.02s)
+=== RUN   TestEvalDeniedScrollOptionalRefScreenshotSensitivityAndQuietCeiling
+--- PASS: TestEvalDeniedScrollOptionalRefScreenshotSensitivityAndQuietCeiling (0.01s)
+=== RUN   TestF01F03F07F08F10AgentSecurityRegressions
+=== RUN   TestF01F03F07F08F10AgentSecurityRegressions/F01_removed_formaction_returns_STALE_REF
+=== RUN   TestF01F03F07F08F10AgentSecurityRegressions/F03_sticky_sensitive_multi-token_autocomplete_and_non-consuming_inline_reject
+=== RUN   TestF01F03F07F08F10AgentSecurityRegressions/F07_pre-snapshot_screenshot_probe_autocomplete_fp_and_stale_ref_before_approval
+=== RUN   TestF01F03F07F08F10AgentSecurityRegressions/F08_goto_restore_origin_timeout_audit_redirect_SSRF_and_fragment_sensitivity
+=== RUN   TestF01F03F07F08F10AgentSecurityRegressions/F10_scroll_validates_SnapshotID_when_Ref_is_zero
+=== RUN   TestF01F03F07F08F10AgentSecurityRegressions/F10_InsertText_clears_value_checks_focus_and_releases_remote_object_without_JS_secret_leak
+--- PASS: TestF01F03F07F08F10AgentSecurityRegressions (0.02s)
+    --- PASS: TestF01F03F07F08F10AgentSecurityRegressions/F01_removed_formaction_returns_STALE_REF (0.00s)
+    --- PASS: TestF01F03F07F08F10AgentSecurityRegressions/F03_sticky_sensitive_multi-token_autocomplete_and_non-consuming_inline_reject (0.01s)
+    --- PASS: TestF01F03F07F08F10AgentSecurityRegressions/F07_pre-snapshot_screenshot_probe_autocomplete_fp_and_stale_ref_before_approval (0.00s)
+    --- PASS: TestF01F03F07F08F10AgentSecurityRegressions/F08_goto_restore_origin_timeout_audit_redirect_SSRF_and_fragment_sensitivity (0.00s)
+    --- PASS: TestF01F03F07F08F10AgentSecurityRegressions/F10_scroll_validates_SnapshotID_when_Ref_is_zero (0.00s)
+    --- PASS: TestF01F03F07F08F10AgentSecurityRegressions/F10_InsertText_clears_value_checks_focus_and_releases_remote_object_without_JS_secret_leak (0.00s)
+=== RUN   TestSharedInteractabilityChecksAndDriverMethods
+--- PASS: TestSharedInteractabilityChecksAndDriverMethods (0.01s)
+=== RUN   TestAgentSnapshotOptionsAndExtractFormats
+--- PASS: TestAgentSnapshotOptionsAndExtractFormats (0.00s)
+=== RUN   TestSnapshotSchemaArabicRTLAndTruncationLimit
+--- PASS: TestSnapshotSchemaArabicRTLAndTruncationLimit (0.14s)
+=== RUN   TestStickyRedactionAndUninspectableFailClosed
+--- PASS: TestStickyRedactionAndUninspectableFailClosed (0.00s)
+=== RUN   TestExportedAgentAPIDoesNotExposeCDP
+--- PASS: TestExportedAgentAPIDoesNotExposeCDP (0.00s)
+=== RUN   TestF01FormActionInheritanceAndF10WalkCycleAndItemsIncluded
+--- PASS: TestF01FormActionInheritanceAndF10WalkCycleAndItemsIncluded (0.01s)
+=== RUN   TestInteractiveOnlySnapshotFilteringAndTruncation
+--- PASS: TestInteractiveOnlySnapshotFilteringAndTruncation (0.01s)
+=== RUN   TestExtractMarkdownRenderingAndSafety
+--- PASS: TestExtractMarkdownRenderingAndSafety (0.00s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/agent	1.294s
+=== RUN   TestMCPContractGoldens
+--- PASS: TestMCPContractGoldens (0.08s)
+=== RUN   TestMCPToolsListAcceptanceRules
+--- PASS: TestMCPToolsListAcceptanceRules (0.01s)
+=== RUN   TestMCPStdioPipeLifecycleApprovalAndStaleRef
+--- PASS: TestMCPStdioPipeLifecycleApprovalAndStaleRef (0.02s)
+=== RUN   TestMCPDoesNotImportCDPSessionOrChromedp
+--- PASS: TestMCPDoesNotImportCDPSessionOrChromedp (0.01s)
+=== RUN   TestF03AndF04MCPSecretValidationAuditCloseAndSanitizedErrors
+--- PASS: TestF03AndF04MCPSecretValidationAuditCloseAndSanitizedErrors (0.06s)
+=== RUN   TestPhase2MCPInteractiveSnapshotAndExtractMarkdown
+--- PASS: TestPhase2MCPInteractiveSnapshotAndExtractMarkdown (0.02s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/mcp	1.225s
+=== RUN   TestOpenWithControlDevBypassEgressDisabledInDefaultBuild
+--- PASS: TestOpenWithControlDevBypassEgressDisabledInDefaultBuild (0.83s)
+=== RUN   TestExternalPublicAPIUsageAndBoundaries
+--- PASS: TestExternalPublicAPIUsageAndBoundaries (0.00s)
+=== RUN   TestSkillMarkdownMatchesFileSingleSource
+--- PASS: TestSkillMarkdownMatchesFileSingleSource (0.01s)
+=== RUN   TestLayer4RootDoesNotImportCDPSessionOrChromedp
+--- PASS: TestLayer4RootDoesNotImportCDPSessionOrChromedp (0.01s)
+=== RUN   TestPublicAPIExposesNoInternalTypes
+--- PASS: TestPublicAPIExposesNoInternalTypes (0.02s)
+=== RUN   TestPublicAuditConfigValidation
+--- PASS: TestPublicAuditConfigValidation (0.01s)
+=== RUN   TestPublicPhase2InteractiveSnapshotAndExtractMarkdown
+--- PASS: TestPublicPhase2InteractiveSnapshotAndExtractMarkdown (0.00s)
+PASS
+ok  	github.com/amiraq1/nabd-browse	1.911s
+=== 4. Real Lightpanda 1.0.6 integration: 100 cycles + crash + env poisoning (-race) ===
+=== RUN   TestLightpandaLive100CyclesNoLeaks
+--- PASS: TestLightpandaLive100CyclesNoLeaks (23.01s)
+=== RUN   TestLightpandaLiveCrashDetectionEnvPoisoningAndConnLimit
+--- PASS: TestLightpandaLiveCrashDetectionEnvPoisoningAndConnLimit (0.16s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/engine	24.189s
+PASS: Phase C checks + 100 Lightpanda cycles complete
+
+=== END ===
+EXIT_CODE=0
