@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "engine_versions": {
+    "chromium": "not installed in this environment (suite-only baseline)",
+    "lightpanda": "1.0.6 (release, x86_64-linux, sha256 a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467)"
+  },
+  "rows": [
+    {"capability": "cdp_connect", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "evidence/C/01-lightpanda-integration.txt"},
+    {"capability": "targets_flattened_sessions", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "evidence/C/01-lightpanda-integration.txt"},
+    {"capability": "navigation_lifecycle", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PARTIAL", "evidence": "evidence/C/01-lightpanda-integration.txt;evidence/D/02-proxy-auth-behavior.txt", "note": "navigate reports success on proxy failure"},
+    {"capability": "js_evaluation", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "evidence/C/01-lightpanda-integration.txt"},
+    {"capability": "dom_describe_attributes", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PARTIAL", "evidence": "docs/spike-report.md", "note": "DOM.getAttributes -> -32601"},
+    {"capability": "accessibility_tree", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "evidence/C/01-lightpanda-integration.txt"},
+    {"capability": "click", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "docs/spike-report.md"},
+    {"capability": "fill_and_select", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "docs/spike-report.md"},
+    {"capability": "keyboard", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "docs/spike-report.md"},
+    {"capability": "scroll", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "docs/spike-report.md"},
+    {"capability": "mutation_observation", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "docs/spike-report.md"},
+    {"capability": "network_events", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PARTIAL", "evidence": "evidence/D/02-proxy-auth-behavior.txt;docs/spike-report.md", "note": "no Network.webSocketCreated"},
+    {"capability": "request_interception", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "docs/spike-report.md"},
+    {"capability": "proxy_enforcement_routing", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "evidence/E/02-lightpanda-egress.txt"},
+    {"capability": "proxy_authentication", "required": true, "chromium": "PASS_SUITE", "lightpanda": "FAIL", "evidence": "evidence/D/02-proxy-auth-behavior.txt", "error_code": "PROXY_AUTH_UNSUPPORTED"},
+    {"capability": "websocket_egress_control", "required": true, "chromium": "PASS_SUITE", "lightpanda": "UNKNOWN", "evidence": ""},
+    {"capability": "session_isolation", "required": true, "chromium": "PASS_SUITE", "lightpanda": "UNKNOWN", "evidence": ""},
+    {"capability": "persistent_profile", "required": false, "chromium": "PASS_SUITE", "lightpanda": "PARTIAL", "evidence": "evidence/A/05-lightpanda-help-serve.txt", "note": "cookie store only, no user-data-dir"},
+    {"capability": "shutdown_and_crash_detection", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PARTIAL", "evidence": "evidence/C/01-lightpanda-integration.txt", "note": "no Browser.close; SIGTERM then SIGKILL"},
+    {"capability": "resource_monitoring", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PARTIAL", "evidence": "evidence/G/02-lightpanda-bench.txt", "note": "VmRSS only"},
+    {"capability": "no_unintended_egress", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PARTIAL", "evidence": "evidence/E/02-lightpanda-egress.txt"},
+    {"capability": "unicode_arabic_rtl", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PARTIAL", "evidence": "evidence/C/01-lightpanda-integration.txt", "note": "AX names intact; navigation title empty"},
+    {"capability": "screenshot", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "evidence/C/01-lightpanda-integration.txt"},
+    {"capability": "cdp_listener_exposure", "required": true, "chromium": "PASS_SUITE", "lightpanda": "PASS", "evidence": "evidence/C/01-lightpanda-integration.txt"}
+  ]
+}

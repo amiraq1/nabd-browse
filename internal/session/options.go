@@ -60,6 +60,16 @@ type Page interface {
 	Navigate(ctx context.Context, url string) error
 }
 
+// EngineInfo records which engine was selected and why. It is session
+// metadata: engine name, endpoint and product only, never credentials.
+type EngineInfo struct {
+	Requested string `json:"requested"`
+	Selected  string `json:"selected"`
+	Reason    string `json:"reason"`
+	Endpoint  string `json:"endpoint,omitempty"`
+	Product   string `json:"product,omitempty"`
+}
+
 // Engine is the subset of *cdp.Browser needed by session management and FetchGuard.
 type Engine interface {
 	safety.CDPConn

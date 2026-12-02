@@ -1,0 +1,64 @@
+# evidence: G/stability-100-cycles
+COMMAND: ./scripts/lightpanda-cycles.sh 100 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T20:21:49Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+cycles=100 runs=10 per_run=10 binary=/workspace/homes/4c3124d2d955b7b347859bcf/.cache/nabd-lightpanda/lightpanda
+before: processes=0 listeners=0 tempdirs=0
+--- run 1/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.31s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.323s
+--- run 2/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.37s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.384s
+--- run 3/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.45s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.463s
+--- run 4/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.26s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.270s
+--- run 5/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.39s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.401s
+--- run 6/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.30s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.315s
+--- run 7/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.37s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.384s
+--- run 8/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.36s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.370s
+--- run 9/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.28s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.286s
+--- run 10/10 ---
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.25s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.261s
+after: processes=0 listeners=0 tempdirs=0
+CLEANUP: CLEAN
+----- end output -----
+EXIT_CODE=0

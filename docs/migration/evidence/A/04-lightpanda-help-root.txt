@@ -1,0 +1,23 @@
+# evidence: A/lightpanda-help-root
+COMMAND: env LIGHTPANDA_DISABLE_TELEMETRY=true /workspace/homes/4c3124d2d955b7b347859bcf/.cache/nabd-lightpanda/lightpanda --help 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T19:35:29Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+usage: lightpanda <command> [arguments]
+
+The commands are:
+  agent       starts an interactive AI agent that can browse the web
+  completion  prints a shell completion script (bash, fish, zsh)
+  fetch       fetches the specified URL
+  help        displays this message
+  mcp         starts an MCP (Model Context Protocol) server (stdio or HTTP)
+  run         runs a saved script (no LLM), then exits
+  serve       starts a WebSocket CDP server
+  version     displays the version of lightpanda
+
+Use "lightpanda help <command>" for more information about a command.
+----- end output -----
+EXIT_CODE=0

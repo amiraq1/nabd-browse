@@ -1,0 +1,10 @@
+# evidence: A/baseline-build
+COMMAND: go build ./... 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T19:31:56Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+----- end output -----
+EXIT_CODE=0

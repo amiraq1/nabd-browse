@@ -1,0 +1,29 @@
+# evidence: C/lightpanda-integration
+COMMAND: go test ./internal/cdp/ -run TestLightpanda -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T20:08:00Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaStartRoundTripStop
+--- PASS: TestLightpandaStartRoundTripStop (0.03s)
+=== RUN   TestLightpandaNavigateSnapshotScreenshot
+    lightpanda_integration_test.go:133: navigation title = ""
+--- PASS: TestLightpandaNavigateSnapshotScreenshot (0.07s)
+=== RUN   TestLightpandaRestartCycles
+--- PASS: TestLightpandaRestartCycles (0.27s)
+=== RUN   TestLightpandaArgsUseRealFlagSyntax
+--- PASS: TestLightpandaArgsUseRealFlagSyntax (0.00s)
+=== RUN   TestLightpandaArgsProbeNoProxyOmitsProxy
+--- PASS: TestLightpandaArgsProbeNoProxyOmitsProxy (0.00s)
+=== RUN   TestLightpandaArgsRejectsNonLoopbackProxy
+--- PASS: TestLightpandaArgsRejectsNonLoopbackProxy (0.00s)
+=== RUN   TestLightpandaArgsRejectsControlFlags
+--- PASS: TestLightpandaArgsRejectsControlFlags (0.00s)
+=== RUN   TestLightpandaEnvStripsProxyAndForcesTelemetryOff
+--- PASS: TestLightpandaEnvStripsProxyAndForcesTelemetryOff (0.00s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.374s
+----- end output -----
+EXIT_CODE=0

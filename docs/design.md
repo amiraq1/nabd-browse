@@ -677,3 +677,31 @@ nabd-browse/
 
 ---
 *نهاية الوثيقة v0.2.*
+
+---
+
+## 11. محرك قابل للتبديل (Lightpanda) — v0.3
+
+> أُضيف هذا الفصل مع نقل Lightpanda؛ التفاصيل والأدلة في `docs/migration/`.
+
+### 11.1 الاختيار
+- المتغير `NABD_BROWSER_ENGINE` يقبل `chromium` أو `lightpanda` أو `auto` حصراً؛ أي قيمة أخرى تُرفض (`engine.ErrUnknownEngine`).
+- `NABD_CHROME` و `NABD_LIGHTPANDA` يحددان مسار كل ثنائي.
+- **الافتراضي ما زال `chromium`**. `auto` يختار Chromium أولاً ما لم يكن مفقوداً.
+- الاختيار الصريح **لا يتراجع** إلى محرك آخر: المحرك المطلوب الغائب خطأ، لا استبدال صامت.
+- لا يظهر أي نوع خاص بمحرك في الواجهة العامة: `browse.go` و `mcp/` لم يتغيرا.
+
+### 11.2 البنية
+```
+session.Open -> internal/engine (Selection) -> internal/cdp (Conn)
+                       |                            |
+                 chromium (pipe fd 3/4)      lightpanda (WebSocket)
+```
+Lightpanda يعمل كعملية خارجية غير معدَّلة: `lightpanda serve`، CDP عبر WebSocket على `127.0.0.1` بمنفذ يختاره النواة، والاتصال يُسقَط على تدفّق `Conn` نفسه (رسالة WebSocket = إطار JSON منتهٍ بـ NUL).
+
+### 11.3 القيود المعلنة (لا تُخفى)
+- **S4 غير مُحلّ:** لا قناة اعتماد للبروكسي خارج `argv`، لذلك تبقى Lightpanda غير قابلة للاستخدام داخل جلسة محمية. الحماية تفشل مغلقة.
+- `Browser.close` و `DOM.getAttributes` غير مدعومين (`-32601`)؛ الإيقاف عبر SIGTERM ثم SIGKILL.
+- `Page.navigate` لا يُبلّغ عن فشل الشبكة؛ المرجع هو سجل قرارات `internal/proxy` (يُسجَّل الآن رفض المصادقة).
+- لا ادعاء عزل على مستوى النظام: مراقبة العملية فقط، بلا sandbox.
+- الترخيص AGPL-3.0: استخدام كعملية منفصلة فقط، بلا دمج أو تضمين.

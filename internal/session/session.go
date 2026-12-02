@@ -19,6 +19,7 @@ import (
 	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/cdp"
 	"github.com/amiraq1/nabd-browse/internal/egress"
+	"github.com/amiraq1/nabd-browse/internal/engine"
 	"github.com/amiraq1/nabd-browse/internal/proxy"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
@@ -54,12 +55,14 @@ func (a cdpBrowserAdapter) NewPage(ctx context.Context) (Page, error) {
 }
 
 func (a cdpBrowserAdapter) Pid() int                { return a.b.Pid() }
+func (a cdpBrowserAdapter) Endpoint() string        { return a.b.Endpoint() }
+func (a cdpBrowserAdapter) Product() string         { return a.b.Product() }
 func (a cdpBrowserAdapter) Exited() <-chan struct{} { return a.b.Exited() }
 func (a cdpBrowserAdapter) ExitError() error        { return a.b.ExitError() }
 func (a cdpBrowserAdapter) Close() error            { return a.b.Close() }
 
 func defaultLauncher(ctx context.Context, opts cdp.Options) (Engine, error) {
-	b, err := cdp.Launch(ctx, opts)
+	b, _, err := engine.Launch(ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -144,6 +147,7 @@ type Session struct {
 	proxy       ProxyInstance
 	blocks      *proxyBlockTracker
 	engine      Engine
+	engineInfo  EngineInfo
 	guard       *safety.FetchGuard
 	audit       AuditLogger
 
@@ -382,9 +386,34 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	}
 	cdpOpts.UserDataDir = profileDir
 	cdpOpts.ProbeNoProxy = false
+
+	// Record the engine decision as session metadata. When a test injects a
+	// Launcher, selection belongs to the caller and is not re-derived here.
+	var engineSel engine.Selection
+	if opts.Launcher == nil {
+		engineSel, err = engine.Resolve(engine.Kind(cdpOpts.Engine), cdpOpts.ExecPath)
+		if err != nil {
+			return nil, err
+		}
+		cdpOpts.Engine = string(engineSel.Selected)
+	}
 	eng, err = launcher(ctx, cdpOpts)
 	if err != nil {
 		return nil, fmt.Errorf("session: launch engine: %w", err)
+	}
+	engineInfo := EngineInfo{
+		Requested: string(engineSel.Requested),
+		Selected:  string(engineSel.Selected),
+		Reason:    engineSel.Reason,
+	}
+	if ep, ok := eng.(interface{ Endpoint() string }); ok {
+		engineInfo.Endpoint = ep.Endpoint()
+	}
+	if pr, ok := eng.(interface{ Product() string }); ok {
+		engineInfo.Product = pr.Product()
+	}
+	if engineInfo.Selected == "" {
+		engineInfo.Selected = string(engine.KindChromium)
 	}
 
 	// Step 6: Enable FetchGuard on initial page BEFORE exposing the session.
@@ -402,6 +431,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		proxy:                   px,
 		blocks:                  blockTracker,
 		engine:                  eng,
+		engineInfo:              engineInfo,
 		audit:                   opts.AuditLogger,
 		idleTimeout:             idleTimeout,
 		memoryLimitBytes:        memLimit,
@@ -505,6 +535,9 @@ func (s *Session) BlockedHostSince(afterSeq uint64, hosts ...string) (string, bo
 	}
 	return s.blocks.findSince(afterSeq, hosts...)
 }
+
+// EngineInfo returns which engine was selected and why (session metadata).
+func (s *Session) EngineInfo() EngineInfo { return s.engineInfo }
 
 // EnginePid returns the OS PID of the browser engine, or 0 if unavailable.
 func (s *Session) EnginePid() int {

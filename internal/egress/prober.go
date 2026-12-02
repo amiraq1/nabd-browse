@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/cdp"
+	"github.com/amiraq1/nabd-browse/internal/engine"
 )
 
 // ChromeProber runs the real engine WITHOUT any proxy or network-hardening
@@ -50,7 +51,8 @@ func (p ChromeProber) Probe(ctx context.Context, t Target) error {
 	if at <= 0 {
 		at = 10 * time.Second
 	}
-	b, err := cdp.Launch(ctx, o)
+	// The canary probe must exercise the SAME engine a real session would use.
+	b, _, err := engine.Launch(ctx, o)
 	if err != nil {
 		return fmt.Errorf("probe engine did not start: %w", err)
 	}

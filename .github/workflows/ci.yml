@@ -107,3 +107,80 @@ jobs:
             echo "ERROR: TestLiveE2E did not report PASS"
             exit 1
           fi
+
+  lightpanda-linux:
+    runs-on: ubuntu-latest
+    # Engine-specific suite. It is blocking for the adapter contract and the
+    # fail-closed security checks; the benchmark job below is not.
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Install pinned Lightpanda (checksum verified, cached)
+        id: lightpanda
+        run: |
+          set -euo pipefail
+          VERSION="1.0.6"
+          SHA256="a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467"
+          CACHE="${RUNNER_TEMP}/lightpanda-${VERSION}"
+          if [ ! -x "${CACHE}/lightpanda" ]; then
+            mkdir -p "${CACHE}"
+            curl -fsSL -o "${CACHE}/lightpanda" \
+              "https://github.com/lightpanda-io/browser/releases/download/${VERSION}/lightpanda-x86_64-linux"
+            chmod 0755 "${CACHE}/lightpanda"
+          fi
+          echo "${SHA256}  ${CACHE}/lightpanda" | sha256sum -c -
+          echo "NABD_LIGHTPANDA=${CACHE}/lightpanda" >> "${GITHUB_ENV}"
+
+      - name: Engine unit tests (no binary required)
+        run: go test -race -count=1 ./internal/engine ./internal/cdp
+
+      - name: Lightpanda adapter and security suite
+        env:
+          LIGHTPANDA_DISABLE_TELEMETRY: "true"
+        run: |
+          set -o pipefail
+          go test -race -count=1 -v -run 'TestLightpanda|TestWSStream|TestValidate|TestBrowserCall' \
+            ./internal/cdp | tee /tmp/lightpanda.log
+          if grep -q -- "--- SKIP: TestLightpandaStartRoundTripStop" /tmp/lightpanda.log; then
+            echo "ERROR: Lightpanda tests were skipped in the Lightpanda job"
+            exit 1
+          fi
+          if ! grep -q -- "--- PASS: TestLightpandaStartRoundTripStop" /tmp/lightpanda.log; then
+            echo "ERROR: Lightpanda adapter test did not report PASS"
+            exit 1
+          fi
+
+      - name: Fail-closed egress and proxy-auth behaviour
+        env:
+          LIGHTPANDA_DISABLE_TELEMETRY: "true"
+        run: |
+          go test -race -count=1 -v \
+            -run 'TestLightpandaDeadProxyFailsClosed|TestLightpandaSocketsStayOnLoopback|TestLightpandaAgainstAuthenticatedProxy|TestUnauthenticatedRequestIsRecorded' \
+            ./internal/cdp ./internal/proxy
+
+      - name: Stability cycles (30 in CI)
+        env:
+          LIGHTPANDA_DISABLE_TELEMETRY: "true"
+        run: scripts/lightpanda-cycles.sh 30
+
+  lightpanda-bench:
+    runs-on: ubuntu-latest
+    continue-on-error: true   # performance is non-blocking
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Cold start benchmark
+        env:
+          NABD_LIGHTPANDA: /tmp/lightpanda
+          LIGHTPANDA_DISABLE_TELEMETRY: "true"
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/lightpanda https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-x86_64-linux
+          chmod 0755 /tmp/lightpanda
+          go test ./internal/cdp/ -run '^$' -bench BenchmarkLightpandaColdStart -benchtime 30x -count 1

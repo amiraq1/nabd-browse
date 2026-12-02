@@ -1,0 +1,11 @@
+=== RUN   TestLightpandaMemorySample
+    lightpanda_bench_test.go:100: VmRSS=89472 kB VmHWM=0 kB
+--- PASS: TestLightpandaMemorySample (0.34s)
+goos: linux
+goarch: amd64
+pkg: github.com/amiraq1/nabd-browse/internal/cdp
+cpu: Intel(R) Xeon(R) E-2388G CPU @ 3.20GHz
+BenchmarkLightpandaColdStart
+BenchmarkLightpandaColdStart-2   	      30	  26817270 ns/op	  215701 B/op	     558 allocs/op
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	1.295s

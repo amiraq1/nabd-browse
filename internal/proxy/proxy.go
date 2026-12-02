@@ -328,6 +328,21 @@ func (p *Proxy) connect(ctx context.Context, method, host, port string) (net.Con
 	return nil, fmt.Errorf("dial failed: %w", last)
 }
 
+// reqHost returns the requested destination host without any credential or
+// port noise, for decision records only.
+func reqHost(r *http.Request) string {
+	if r.URL != nil {
+		if h := r.URL.Hostname(); h != "" {
+			return h
+		}
+	}
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
+	}
+	return host
+}
+
 func deny(w http.ResponseWriter, err error) {
 	if errors.Is(err, ErrBlocked) {
 		http.Error(w, "blocked by nabd-browse proxy", http.StatusForbidden)
@@ -375,6 +390,17 @@ func (p *Proxy) authorized(r *http.Request) bool {
 
 func (p *Proxy) handle(w http.ResponseWriter, r *http.Request) {
 	if !p.authorized(r) {
+		// Record the rejection daemon-side. Engines do not reliably surface a
+		// proxy 407 as a navigation failure (Lightpanda 1.0.6 renders an error
+		// page and reports success), so this decision is what lets the agent
+		// turn such a navigation into an explicit failure instead of a false
+		// success. Host is the requested destination; no credential is logged.
+		p.record(Decision{
+			Method:  r.Method,
+			Host:    reqHost(r),
+			Allowed: false,
+			Reason:  "proxy_auth_required",
+		})
 		w.Header().Set("Proxy-Authenticate", `Basic realm="nabd-browse"`)
 		http.Error(w, "proxy authentication required", http.StatusProxyAuthRequired)
 		return

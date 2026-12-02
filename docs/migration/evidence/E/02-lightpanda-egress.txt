@@ -1,0 +1,19 @@
+# evidence: E/lightpanda-egress
+COMMAND: go test ./internal/cdp/ -run TestLightpandaDeadProxyFailsClosed\|TestLightpandaSocketsStayOnLoopback -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T20:20:08Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaDeadProxyFailsClosed
+    lightpanda_egress_integration_test.go:78: navigate with a dead proxy: err=cdp: navigate http://127.0.0.1:30803: CouldntConnect
+    lightpanda_egress_integration_test.go:98: canary hits = 0 (no direct fallback when the proxy is unreachable)
+--- PASS: TestLightpandaDeadProxyFailsClosed (2.08s)
+=== RUN   TestLightpandaSocketsStayOnLoopback
+    lightpanda_egress_integration_test.go:145: engine socket peers: [127.0.0.1:36363 127.0.0.1:40506]
+--- PASS: TestLightpandaSocketsStayOnLoopback (0.75s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	2.832s
+----- end output -----
+EXIT_CODE=0

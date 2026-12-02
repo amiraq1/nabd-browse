@@ -1,0 +1,14 @@
+# evidence: E/lightpanda-egress
+COMMAND: go test ./internal/cdp/ -run TestLightpandaDeadProxyFailsClosed\|TestLightpandaSocketsStayOnLoopback -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T20:19:41Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+# github.com/amiraq1/nabd-browse/internal/cdp_test [github.com/amiraq1/nabd-browse/internal/cdp.test]
+internal/cdp/lightpanda_egress_integration_test.go:116:28: undefined: httpFileServer
+FAIL	github.com/amiraq1/nabd-browse/internal/cdp [build failed]
+FAIL
+----- end output -----
+EXIT_CODE=1

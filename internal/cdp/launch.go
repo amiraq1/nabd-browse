@@ -25,6 +25,10 @@ var pipeFn = os.Pipe
 
 // Options configures Launch.
 type Options struct {
+	// Engine is the resolved engine name ("chromium" or "lightpanda"). Empty
+	// means chromium. Selection happens in internal/engine; this field only
+	// carries the decision, so the Chromium adapter keeps its default behavior.
+	Engine string
 	// ExecPath is the engine binary. Empty selects FindEngine().
 	ExecPath string
 	// UserDataDir is the profile directory. Empty creates a temporary directory
@@ -190,6 +194,15 @@ type Browser struct {
 	waitErr  error
 	closeOne sync.Once
 	killPG   func(int)
+	// termPG sends SIGTERM to the process group. Set by engines that have no
+	// CDP shutdown command (Lightpanda), so Close is graceful before SIGKILL.
+	termPG func(int)
+	// noCDPClose skips the Browser.close CDP call. Unsupported by Lightpanda
+	// 1.0.6; leaving it false preserves the Chromium shutdown sequence.
+	noCDPClose bool
+	// endpoint and product are diagnostic only (never credentials).
+	endpoint string
+	product  string
 }
 
 // Launch starts the engine and returns once it answers Browser.getVersion.
@@ -305,6 +318,42 @@ func start(ctx context.Context, o Options, args []string, userDir, tmp string) (
 // Pid is the engine's process id (the process-group leader).
 func (b *Browser) Pid() int { return b.cmd.Process.Pid }
 
+// Endpoint is the engine's CDP endpoint (loopback address, never credentials).
+func (b *Browser) Endpoint() string {
+	if b.endpoint != "" {
+		return b.endpoint
+	}
+	return "pipe"
+}
+
+// Product is the engine's self-reported product string, when known.
+func (b *Browser) Product() string { return b.product }
+
+// Call forwards to the CDP connection and turns a closed transport into a
+// typed ErrEngineCrashed once the process has actually exited, so callers can
+// distinguish a crash from an ordinary timeout.
+func (b *Browser) Call(ctx context.Context, sessionID, method string, params, result any) error {
+	err := b.Conn.Call(ctx, sessionID, method, params, result)
+	if err == nil || !errors.Is(err, ErrClosed) {
+		return err
+	}
+	select {
+	case <-b.exited:
+		return fmt.Errorf("%w: %w", ErrEngineCrashed, err)
+	default:
+		return err
+	}
+}
+
+func (b *Browser) hasExited() bool {
+	select {
+	case <-b.exited:
+		return true
+	default:
+		return false
+	}
+}
+
 // Exited is closed when the engine process has exited (crash or close).
 func (b *Browser) Exited() <-chan struct{} { return b.exited }
 
@@ -339,7 +388,7 @@ func (b *Browser) Close() error {
 				return false
 			}
 		}
-		if !alreadyExited() {
+		if !alreadyExited() && !b.noCDPClose {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			b.Conn.Call(ctx, "", "Browser.close", nil, nil)
 			cancel()
@@ -347,8 +396,18 @@ func (b *Browser) Close() error {
 			case <-b.exited:
 			case <-time.After(2 * time.Second):
 			}
+		}
+		if !alreadyExited() && b.cmd != nil && b.cmd.Process != nil {
+			// Engines without a CDP shutdown command get SIGTERM first.
+			if b.noCDPClose && b.termPG != nil {
+				b.termPG(b.cmd.Process.Pid)
+				select {
+				case <-b.exited:
+				case <-time.After(2 * time.Second):
+				}
+			}
 			// Never signal a PID that cmd.Wait() has already reaped.
-			if !alreadyExited() && b.cmd != nil && b.cmd.Process != nil {
+			if !alreadyExited() {
 				kill := b.killPG
 				if kill == nil {
 					kill = killProcessGroup

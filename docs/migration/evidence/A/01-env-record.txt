@@ -1,0 +1,36 @@
+# evidence: A/env-record
+COMMAND: bash -c $'\necho "OS: $(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"\necho "KERNEL: $(uname -r)"\necho "ARCH: $(uname -m)"\necho "LIBC: $(ldd --version 2>&1 | head -1)"\necho "CPU_CORES: $(nproc)"\necho "CPU_MODEL: $(grep -m1 "model name" /proc/cpuinfo | cut -d: -f2-)"\necho "RAM_MB: $(awk "/^MemTotal/{printf \\"%d\\", \\$2/1024}" /proc/meminfo)"\necho "USER: $(id)"\necho "HOME: $HOME"\necho "TERMUX: ${TERMUX_VERSION:-no}"\necho "PROOT: $(grep -qi proot /proc/1/cmdline 2>/dev/null && echo yes || echo no)"\nfor t in strace unshare nft iptables ss nsenter ip tcpdump; do printf "%s: " "$t"; command -v "$t" || echo missing; done\necho "--- namespace capability ---"\nunshare -Urn --kill-child -- true && echo "unshare -Urn: OK" || echo "unshare -Urn: DENIED(exit=$?)"\nunshare -n -- true && echo "unshare -n: OK" || echo "unshare -n: DENIED(exit=$?)"\necho "--- sysctl ---"\nsysctl -n kernel.unprivileged_userns_clone 2>/dev/null || echo "unprivileged_userns_clone: n/a"\nsysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo "apparmor_restrict: n/a"\n' 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T19:31:46Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+OS: Ubuntu 24.04.5 LTS
+KERNEL: 4.19.0-gvisor
+ARCH: x86_64
+LIBC: ldd (Ubuntu GLIBC 2.39-0ubuntu8.12) 2.39
+CPU_CORES: 2
+CPU_MODEL:  unknown
+RAM_MB: 4096
+USER: uid=79993069(fb4c3124d2d955b7b347859bcf) gid=1001(freebuff) groups=1001(freebuff)
+HOME: /workspace/homes/4c3124d2d955b7b347859bcf
+TERMUX: no
+PROOT: no
+strace: missing
+unshare: /usr/bin/unshare
+nft: /usr/sbin/nft
+iptables: missing
+ss: /usr/bin/ss
+nsenter: /usr/bin/nsenter
+ip: /usr/sbin/ip
+tcpdump: missing
+--- namespace capability ---
+unshare -Urn: OK
+unshare: unshare failed: Operation not permitted
+unshare -n: DENIED(exit=1)
+--- sysctl ---
+unprivileged_userns_clone: n/a
+apparmor_restrict: n/a
+----- end output -----
+EXIT_CODE=0

@@ -1,0 +1,17 @@
+# evidence: D/proxy-auth-behavior
+COMMAND: go test ./internal/cdp/ -run TestLightpandaAgainstAuthenticatedProxy -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T20:12:43Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaAgainstAuthenticatedProxy
+    lightpanda_proxy_integration_test.go:61: Page.navigate through authenticated proxy, no credential: err=<nil>
+    lightpanda_proxy_integration_test.go:66: origin handler hits = 0 (handler runs only after successful proxy auth)
+    lightpanda_proxy_integration_test.go:84: document after blocked navigation: title="" text="proxy authentication required\n"
+--- PASS: TestLightpandaAgainstAuthenticatedProxy (0.39s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.397s
+----- end output -----
+EXIT_CODE=0

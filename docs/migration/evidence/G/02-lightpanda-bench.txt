@@ -1,0 +1,21 @@
+# evidence: G/lightpanda-bench
+COMMAND: bash -c NABD_LIGHTPANDA=\"\$NABD_LIGHTPANDA\"\ go\ test\ ./internal/cdp/\ -run\ \"\^TestLightpandaMemorySample\$\"\ -bench\ \"BenchmarkLightpandaColdStart\"\ -benchtime\ 30x\ -count\ 1\ -v\ 2\>\&1\ \|\ tee\ docs/migration/bench/lightpanda-\$\(date\ -u\ +%Y%m%dT%H%M%SZ\).txt 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T20:24:21Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaMemorySample
+    lightpanda_bench_test.go:100: VmRSS=89472 kB VmHWM=0 kB
+--- PASS: TestLightpandaMemorySample (0.34s)
+goos: linux
+goarch: amd64
+pkg: github.com/amiraq1/nabd-browse/internal/cdp
+cpu: Intel(R) Xeon(R) E-2388G CPU @ 3.20GHz
+BenchmarkLightpandaColdStart
+BenchmarkLightpandaColdStart-2   	      30	  26817270 ns/op	  215701 B/op	     558 allocs/op
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	1.295s
+----- end output -----
+EXIT_CODE=0

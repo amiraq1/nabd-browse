@@ -1,0 +1,17 @@
+# evidence: D/proxy-auth-behavior
+COMMAND: go test ./internal/cdp/ -run TestLightpandaAgainstAuthenticatedProxy -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T20:11:03Z
+GIT_SHA: 4b37a84 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaAgainstAuthenticatedProxy
+    lightpanda_proxy_integration_test.go:60: navigate through authenticated proxy without credentials: err=<nil>
+    lightpanda_proxy_integration_test.go:62: expected the authenticated proxy to reject an uncredentialed client; a success here would mean auth is not enforced
+--- FAIL: TestLightpandaAgainstAuthenticatedProxy (0.05s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/internal/cdp	0.069s
+FAIL
+----- end output -----
+EXIT_CODE=1
