@@ -1,0 +1,22 @@
+# evidence: W0/05-full-race-with-engine
+COMMAND: go test ./... -race -count=1 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T22:54:47Z
+GIT_SHA: 03f7da9 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+ok  	github.com/amiraq1/nabd-browse	1.894s
+ok  	github.com/amiraq1/nabd-browse/cmd/nbrowse	6.418s
+ok  	github.com/amiraq1/nabd-browse/internal/agent	1.111s
+ok  	github.com/amiraq1/nabd-browse/internal/audit	1.269s
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	9.552s
+ok  	github.com/amiraq1/nabd-browse/internal/egress	2.350s
+ok  	github.com/amiraq1/nabd-browse/internal/engine	1.020s
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	1.079s
+ok  	github.com/amiraq1/nabd-browse/internal/safety	2.759s
+ok  	github.com/amiraq1/nabd-browse/internal/session	1.913s
+ok  	github.com/amiraq1/nabd-browse/mcp	1.181s
+ok  	github.com/amiraq1/nabd-browse/test	1.027s
+----- end output -----
+EXIT_CODE=0

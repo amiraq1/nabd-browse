@@ -1,0 +1,16 @@
+# evidence: S4/02-cdp-auth-connect-gap
+COMMAND: go test ./internal/cdp/ -run TestLightpandaProxyAuthConnect -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T22:55:25Z
+GIT_SHA: 03f7da9 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaProxyAuthConnectGap
+    lightpanda_proxy_auth_test.go:336: CONNECT host=fixture.test port= reason="proxy_auth_required" allowed=false
+    lightpanda_proxy_auth_test.go:344: C1 CONNECT gap confirmed: challenges=0, navErr=cdp: navigate https://fixture.test: CouldntConnect (HTTPS requires C2)
+--- PASS: TestLightpandaProxyAuthConnectGap (0.34s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.348s
+----- end output -----
+EXIT_CODE=0

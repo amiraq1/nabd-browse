@@ -26,9 +26,19 @@ Other engine-selection errors:
 
 Runtime differences that are not errors but change behaviour:
 
-- **Proxy authentication (Lightpanda).** Requests fail closed and the navigation
-  is reported as blocked (`SSRF_BLOCKED`), because the engine cannot send
-  `Proxy-Authorization` without argv credentials. See `decisions.md` D-4.
+- **Proxy authentication (Lightpanda).** Two modes exist. Without a network
+  namespace the engine answers the proxy challenge over CDP for **plain HTTP
+  only**; HTTPS/CONNECT raises no challenge and fails closed. With a namespace
+  (the default when `unshare -Urn` works) there is no credential at all and both
+  schemes work through the in-namespace bridge. See `decisions.md` D-4/D-10.
+- **Namespace bridge never connects.** In this sandbox the old wrapper closed
+  fds 3/4 unconditionally and crashed (`netpoll failed`), leaving the engine
+  unsupervised. Passthrough now requires `NABD_NETNS_CDP_PIPE_FDS=1`
+  (`decisions.md` D-13). If a session looks isolated but no request reaches the
+  proxy, check that the engine's `--http-proxy` port matches the bridge port.
+- **`--unix-socket` cannot be combined** with `--host`, `--port` or
+  `--advertise-host` (fatal `invalid argument`). The adapter uses it alone in
+  namespace mode.
 - **Empty navigation title.** `Page.getNavigationHistory` returns `title: ""`
   on Lightpanda 1.0.6, so snapshot titles are empty.
 - **Silent navigation failures.** `Page.navigate` reports success when the

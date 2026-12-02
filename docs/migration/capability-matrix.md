@@ -14,7 +14,7 @@ That distinction is deliberate — see the note under the table.
 |---|---|---|---|---|---|
 | CDP connect / handshake / version | Yes | PASS (suite) | PASS | `evidence/C/01-lightpanda-integration.txt` | WS `Upgrade` handshake validated, `Sec-WebSocket-Accept` checked |
 | Target management + flattened sessions | Yes | PASS (suite) | PASS | `evidence/C/01` | `Target.createTarget`, `attachToTarget(flatten)`, `Page.enable` |
-| Navigation + lifecycle events | Yes | PASS (suite) | PARTIAL | `evidence/C/01`, `evidence/D/02` | `Page.loadEventFired` fires; **`Page.navigate` returns success on a proxy 407/connection failure** |
+| Navigation + lifecycle events | Yes | PASS (suite) | PARTIAL | `evidence/C/01`, `evidence/D/02`, `evidence/S4/02` | `Page.loadEventFired` fires; **`Page.navigate` returns success on a proxy 407/connection failure** — corrected at the agent layer by proxy-decision correlation; typed outcome model not implemented |
 | JS evaluation | Yes | PASS (suite) | PASS | `evidence/C/01`, spike report | `Runtime.evaluate` incl. `awaitPromise` |
 | DOM node describe / attributes | Yes | PASS (suite) | PARTIAL | spike report | `DOM.describeNode` exposes attributes; `DOM.getAttributes` is `-32601` |
 | Accessibility tree | Yes | PASS (suite) | PASS | `evidence/C/01` | Arabic names present, `backendDOMNodeId` on every node |
@@ -26,13 +26,13 @@ That distinction is deliberate — see the note under the table.
 | Network events | Yes | PASS (suite) | PARTIAL | `evidence/D/02`, spike report | `Network.enable` ok; `Network.webSocketCreated` never emitted |
 | Request interception | Yes | PASS (suite) | PASS | spike report | `Fetch.requestPaused` → continue/fail |
 | Proxy enforcement (routing) | Yes | PASS (suite) | PASS | `evidence/E/02-lightpanda-egress.txt` | dead proxy ⇒ navigation fails, canary gets 0 hits (fail-closed) |
-| Proxy authentication | Yes | PASS (suite) | **FAIL** | `evidence/D/02-proxy-auth-behavior.txt` | engine cannot send `Proxy-Authorization` without argv credentials |
-| WebSocket egress control | Yes | PASS (suite) | UNKNOWN | — | no `webSocketCreated`; enforcement would rest on proxy CONNECT only |
-| Session isolation (contexts/cookies/storage) | Yes | PASS (suite) | UNKNOWN | — | not tested: requires a session-level run that S4 currently blocks |
+| Proxy authentication | Yes | PASS (suite) | **PASS (Tier H) / PARTIAL (Tier P)** | `evidence/S4/01`, `evidence/S4/02`, `evidence/S4/04` | C2 (network namespace, no credential) authenticates HTTP and CONNECT/HTTPS; C1 (CDP challenge) authenticates HTTP only — CONNECT gets no `Fetch.authRequired` |
+| WebSocket egress control | Yes | PASS (suite) | PARTIAL | `evidence/S4/04`, `evidence/CDP/01` | enforcement rests on proxy CONNECT through the namespace bridge; `Network.webSocketCreated` is never emitted (measured), so no engine-side observation exists |
+| Session isolation (contexts/cookies/storage) | Yes | PASS (suite) | PARTIAL | `evidence/S1/03` | namespace isolates loopback and direct egress (measured); concurrent multi-session isolation not tested |
 | Persistent profile | No | PASS (suite) | PARTIAL | `evidence/A/05-lightpanda-help-serve.txt` | `--cookie` / `--cookie-jar` exist; no `--user-data-dir` equivalent |
 | Graceful / forced shutdown, crash detection | Yes | PASS (suite) | PARTIAL | `evidence/C/01`, `evidence/G/01` | no `Browser.close`; SIGTERM → SIGKILL; `ErrEngineCrashed` on exit |
 | Resource monitoring | Yes | PASS (suite) | PARTIAL | `evidence/G/02-lightpanda-bench.txt` | `VmRSS` readable; `VmHWM`/PSS unavailable under gVisor |
-| No unintended egress incl. telemetry | Yes | PASS (suite) | PARTIAL | `evidence/E/02` | engine sockets loopback-only with telemetry forced off; no packet capture available |
+| No unintended egress incl. telemetry | Yes | PASS (suite) | PARTIAL | `evidence/S1/03`, `evidence/E/02` | with a namespace the unproxied engine cannot reach a host canary (IPv4); IPv6/DNS/WebSocket leakage not exercised; no packet capture available |
 | Unicode / Arabic / RTL fidelity | Yes | PASS (suite) | PARTIAL | `evidence/C/01` | Arabic AX names intact; **navigation title is empty** |
 | Screenshot | Yes | PASS (suite) | PASS | `evidence/C/01` | real PNG header; contradicts the "no rendering" hint |
 | CDP listener exposure | Yes | PASS (suite) | PASS | `evidence/C/01` | `--host 127.0.0.1 --port 0`, `--cdp-max-connections 1`, `--disable-metrics` |

@@ -1,0 +1,113 @@
+# evidence: W0/04-test-race
+COMMAND: go test ./... -race -count=1 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-02T22:51:51Z
+GIT_SHA: 03f7da9 (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux vuhlnljbbf 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+ok  	github.com/amiraq1/nabd-browse	1.851s
+ok  	github.com/amiraq1/nabd-browse/cmd/nbrowse	6.388s
+ok  	github.com/amiraq1/nabd-browse/internal/agent	1.114s
+ok  	github.com/amiraq1/nabd-browse/internal/audit	1.273s
+==================
+WARNING: DATA RACE
+Read at 0x00c00022ec90 by goroutine 476:
+  github.com/amiraq1/nabd-browse/internal/cdp_test.TestLightpandaProxyAuthHTTP()
+      /workspace/chats/4c3124d2d955b7b347859bcf/internal/cdp/lightpanda_proxy_auth_test.go:230 +0xd65
+  testing.tRunner()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2260 +0x38
+
+Previous write at 0x00c00022ec90 by goroutine 484:
+  github.com/amiraq1/nabd-browse/internal/cdp_test.startGuardedSession.func3()
+      /workspace/chats/4c3124d2d955b7b347859bcf/internal/cdp/lightpanda_proxy_auth_test.go:141 +0x1cb
+
+Goroutine 476 (running) created at:
+  testing.(*T).Run()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2260 +0xb12
+  testing.runTests.func1()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2744 +0x84
+  testing.tRunner()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2195 +0x21c
+  testing.runTests()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2742 +0x9e9
+  testing.(*M).Run()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2602 +0xf44
+  main.main()
+      _testmain.go:164 +0x164
+
+Goroutine 484 (running) created at:
+  github.com/amiraq1/nabd-browse/internal/cdp_test.startGuardedSession()
+      /workspace/chats/4c3124d2d955b7b347859bcf/internal/cdp/lightpanda_proxy_auth_test.go:132 +0x5dc
+  github.com/amiraq1/nabd-browse/internal/cdp_test.TestLightpandaProxyAuthHTTP()
+      /workspace/chats/4c3124d2d955b7b347859bcf/internal/cdp/lightpanda_proxy_auth_test.go:183 +0xc5
+  testing.tRunner()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2260 +0x38
+==================
+--- FAIL: TestLightpandaProxyAuthHTTP (0.04s)
+    lightpanda_proxy_auth_test.go:188: argv: /workspace/homes/4c3124d2d955b7b347859bcf/.cache/nabd-lightpanda/lightpanda serve --host 127.0.0.1 --port 0 --cdp-max-connections 1 --cdp-max-message-size 67108864 --disable-metrics --log-format logfmt --log-level warn --http-proxy http://127.0.0.1:62091 
+    lightpanda_proxy_auth_test.go:202: Page.navigate err=<nil>, origin hits=1
+    lightpanda_proxy_auth_test.go:222: document: title="fixture" text="ok"
+    lightpanda_proxy_auth_test.go:230: challenges seen=1
+    testing.go:1867: race detected during execution of test
+==================
+WARNING: DATA RACE
+Read at 0x00c0002a0840 by goroutine 490:
+  github.com/amiraq1/nabd-browse/internal/cdp_test.TestLightpandaProxyAuthWrongToken()
+      /workspace/chats/4c3124d2d955b7b347859bcf/internal/cdp/lightpanda_proxy_auth_test.go:268 +0x59d
+  testing.tRunner()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2260 +0x38
+
+Previous write at 0x00c0002a0840 by goroutine 499:
+  github.com/amiraq1/nabd-browse/internal/cdp_test.startGuardedSession.func3()
+      /workspace/chats/4c3124d2d955b7b347859bcf/internal/cdp/lightpanda_proxy_auth_test.go:141 +0x1cb
+
+Goroutine 490 (running) created at:
+  testing.(*T).Run()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2260 +0xb12
+  testing.runTests.func1()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2744 +0x84
+  testing.tRunner()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2195 +0x21c
+  testing.runTests()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2742 +0x9e9
+  testing.(*M).Run()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2602 +0xf44
+  main.main()
+      _testmain.go:164 +0x164
+
+Goroutine 499 (running) created at:
+  github.com/amiraq1/nabd-browse/internal/cdp_test.startGuardedSession()
+      /workspace/chats/4c3124d2d955b7b347859bcf/internal/cdp/lightpanda_proxy_auth_test.go:132 +0x5dc
+  github.com/amiraq1/nabd-browse/internal/cdp_test.TestLightpandaProxyAuthWrongToken()
+      /workspace/chats/4c3124d2d955b7b347859bcf/internal/cdp/lightpanda_proxy_auth_test.go:256 +0x345
+  testing.tRunner()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2195 +0x21c
+  testing.(*T).Run.gowrap1()
+      /workspace/homes/4c3124d2d955b7b347859bcf/tools/go/src/testing/testing.go:2260 +0x38
+==================
+--- FAIL: TestLightpandaProxyAuthWrongToken (0.54s)
+    lightpanda_proxy_auth_test.go:268: wrong token: navErr=<nil> rejections=10 challenges=9
+    testing.go:1867: race detected during execution of test
+--- FAIL: TestLightpandaProxyAuthConnect (0.09s)
+    --- FAIL: TestLightpandaProxyAuthConnect/correct-token (0.03s)
+        lightpanda_proxy_auth_test.go:308: https navigate err=cdp: navigate https://fixture.test: CouldntConnect challenges=0 connect decisions=[proxy_auth_required]
+        lightpanda_proxy_auth_test.go:321: CONNECT decisions [proxy_auth_required] do not contain reason "resolve failed"
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/internal/cdp	8.245s
+ok  	github.com/amiraq1/nabd-browse/internal/egress	2.405s
+ok  	github.com/amiraq1/nabd-browse/internal/engine	1.019s
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	1.080s
+ok  	github.com/amiraq1/nabd-browse/internal/safety	2.493s
+ok  	github.com/amiraq1/nabd-browse/internal/session	1.873s
+ok  	github.com/amiraq1/nabd-browse/mcp	1.041s
+ok  	github.com/amiraq1/nabd-browse/test	1.015s
+FAIL
+----- end output -----
+EXIT_CODE=1

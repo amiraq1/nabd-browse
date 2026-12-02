@@ -37,27 +37,25 @@ engine prints on stderr — no check-then-use race.
 guessing a port. **Risk:** a future release may change flag spelling; startup
 fails loudly with `ENGINE_ENDPOINT_TIMEOUT` plus stderr, never silently.
 
-## D-4 — Proxy authentication is NOT solved for Lightpanda (blocking)
+## D-4 — Proxy authentication: SUPERSEDED by D-10/D-11
 
-Nabd's proxy requires HTTP Basic `Proxy-Authorization`. Lightpanda accepts
-credentials only inside the proxy URL (`--http-proxy http://user:pass@…`) or via
-`--http-header`, both of which put the secret in the process command line and
-therefore in `/proc/<pid>/cmdline`. S4 forbids that, so the adapter passes a
-credential-free proxy URL, and the proxy rejects every request.
+The original entry recorded that Lightpanda had no credential channel other
+than argv. That was reproduced and then refined:
 
-Measured: the guarded origin is never reached, and the engine renders
-"proxy authentication required" while `Page.navigate` reports success
-(`evidence/D/02`). The false success is closed by recording the rejection in
-`internal/proxy` as a denied `Decision` with reason `proxy_auth_required`, which
-the existing agent `goto` path already maps to `SSRF_BLOCKED`.
+- the engine **does** answer a proxy challenge for plain HTTP through
+  `Fetch.authRequired` → `Fetch.continueWithAuth` (no argv credential), so the
+  adapter is usable for HTTP with the shipping `FetchGuard`;
+- for **CONNECT/HTTPS** it raises **no challenge at all** (measured: zero
+  `Fetch.authRequired`, navigation ends `CouldntConnect`), so the CDP channel
+  cannot authenticate TLS traffic.
 
-**Rejected:** inline credentials in argv; an auth-less proxy listener. Both
-weaken an existing security guarantee.
-**Required fix:** a per-session, loopback-only capability the engine can carry
-without argv (e.g. a short-lived random secret delivered over an inherited file
-descriptor or a netns-internal tokenless listener where the namespace is the
-boundary). **Risk until then:** Lightpanda cannot perform a network action
-inside a guarded session; it stays non-default.
+Evidence: `evidence/S4/01-01-cdp-auth-http.txt`,
+`evidence/S4/02-02-cdp-auth-connect-gap.txt`.
+
+**Rejected:** argv credentials (`--http-proxy user:pass@…`,
+`--proxy-bearer-token`), `--http-header`, environment variables, config files.
+All expose the secret to the same UID through `/proc/<pid>/{cmdline,environ}`
+(measured: `/proc` is mounted without `hidepid`).
 
 ## D-5 — No sandbox claim for Lightpanda
 
@@ -100,3 +98,53 @@ is auditable.
 
 WebSocket, ELF validation, socket inspection and percentiles use the standard
 library only. `go.mod` is unchanged.
+
+## D-10 — Accepted design: credential-less engine in a user+network namespace (C2)
+
+`unshare -Urn` is available on this platform, so the engine runs with loopback
+only. CDP is exposed on a **filesystem Unix socket** (`--unix-socket`), because a
+loopback TCP listener inside the namespace is unreachable from the parent. A
+bridge inside the namespace listens on `127.0.0.1:<port>` and forwards to Nabd's
+proxy over a `0600` Unix socket in a `0700` directory. The proxy runs without a
+token in this mode: **the namespace boundary is the authentication**.
+
+Measured: HTTP and HTTPS/CONNECT both work through the bridge; an unproxied
+engine in the namespace cannot reach a host canary; private destinations are
+still refused by policy (`evidence/S4/04`, `evidence/S1/03`).
+
+**Rejected:** making the production proxy tokenless in all modes (that would
+weaken the Chromium path, which does support CONNECT challenges).
+**Residual risk:** a same-UID process can use the session's proxy socket until it
+closes; such a process can already read the session's memory on a host without
+`/proc` `hidepid`, so this is not a new capability.
+
+## D-11 — An origin-less proxy challenge is accepted, with narrow conditions
+
+Lightpanda 1.0.6 sends `authChallenge{source: "Proxy", scheme: "basic",
+origin: ""}`. `FetchGuard` originally required a non-empty origin and therefore
+cancelled a legitimate challenge (origin reached 0 times). It now accepts an
+empty origin **only** when a trusted loopback proxy address and a token are
+configured; `source=Server`, non-Basic schemes and any mismatching origin are
+still cancelled, and an origin-less challenge without a trusted proxy is
+cancelled (`TestFetchGuardOriginlessChallengeRequiresTrustedProxy`).
+
+**Residual risk:** on this engine the challenge cannot be bound to the proxy by
+origin. The blast radius stays small: the engine has exactly one proxy, it is
+loopback-validated, the credential is only ever sent to it, and the proxy strips
+`Proxy-Authorization` before forwarding (asserted in the C1 test).
+
+## D-12 — Bounded proxy-auth retries and a proxy verdict marker
+
+A wrong credential used to produce an unbounded challenge loop. `FetchGuard` now
+answers at most three times per request, then `CancelAuth` (fail closed). Proxy
+error responses carry `X-Nabd-Verdict: blocked|upstream_unavailable` plus a body
+marker (`internal/proxy`), so a proxy-generated page is identifiable; decision
+correlation remains authoritative because engines may hide headers.
+
+## D-13 — Namespace fd passthrough is explicit, not speculative
+
+The namespace wrapper used to treat fds 3/4 as Chromium CDP pipes whenever they
+were open, and closed them. On this platform fd 4 was the Go runtime's epoll fd,
+so the wrapper died with `netpoll failed` and the engine was orphaned — the
+bridge never served a connection. Passthrough is now gated on
+`NABD_NETNS_CDP_PIPE_FDS=1`, which only the Chromium pipe launcher sets.
