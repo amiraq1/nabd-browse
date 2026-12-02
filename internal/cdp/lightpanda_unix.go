@@ -30,7 +30,8 @@ func spawnLightpandaProcess(ctx context.Context, o LightpandaOptions, exe string
 		}
 	}
 
-	cmd := exec.Command(exe, args...)
+	argv := append(append([]string(nil), o.Prefix...), exe)
+	cmd := exec.Command(argv[0], append(argv[1:], args...)...)
 	cmd.Env = lightpandaEnv(tmpRoot)
 	cmd.Dir = tmpRoot
 	cmd.SysProcAttr = lightpandaSysProcAttr()
@@ -67,12 +68,23 @@ func spawnLightpandaProcess(ctx context.Context, o LightpandaOptions, exe string
 	sctx, cancel := context.WithTimeout(ctx, st)
 	defer cancel()
 
-	addr, err := waitLightpandaAddress(sctx, stderr)
-	if err != nil {
-		b.Close()
-		return nil, engineErr(EngineCodeEndpointTimeout, exe,
-			fmt.Sprintf("%v; stderr: %s", err, b.StderrTail()),
-			"the engine never reported a CDP address; check the pinned version's --help")
+	network, addr := "tcp", ""
+	if o.CDPUnixSocket != "" {
+		network, addr = "unix", o.CDPUnixSocket
+		if err := waitLightpandaSocket(sctx, addr); err != nil {
+			b.Close()
+			return nil, engineErr(EngineCodeEndpointTimeout, exe,
+				fmt.Sprintf("%v; stderr: %s", err, b.StderrTail()),
+				"the engine never created its CDP socket; check the pinned version's --help")
+		}
+	} else {
+		addr, err = waitLightpandaAddress(sctx, stderr)
+		if err != nil {
+			b.Close()
+			return nil, engineErr(EngineCodeEndpointTimeout, exe,
+				fmt.Sprintf("%v; stderr: %s", err, b.StderrTail()),
+				"the engine never reported a CDP address; check the pinned version's --help")
+		}
 	}
 
 	// The listener is up; the CDP handshake must still complete for readiness.
@@ -81,7 +93,7 @@ func spawnLightpandaProcess(ctx context.Context, o LightpandaOptions, exe string
 		if sctx.Err() != nil {
 			break
 		}
-		conn, _, derr := dialLightpandaCDP(sctx, addr, o.MaxMessageBytes)
+		conn, _, derr := dialLightpandaCDP(sctx, network, addr, o.MaxMessageBytes)
 		if derr == nil {
 			b.Conn = conn
 			var ver struct {

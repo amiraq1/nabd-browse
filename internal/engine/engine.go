@@ -187,6 +187,8 @@ func Launch(ctx context.Context, o cdp.Options) (*cdp.Browser, Selection, error)
 		ProxyAddr:       o.ProxyAddr,
 		ProbeNoProxy:    o.ProbeNoProxy,
 		ExtraArgs:       o.ExtraArgs,
+		Prefix:          o.Prefix,
+		CDPUnixSocket:   o.CDPUnixSocket,
 		StartTimeout:    o.StartTimeout,
 		MaxMessageBytes: o.Conn.MaxMessageBytes,
 	}

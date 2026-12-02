@@ -48,6 +48,10 @@ type Options struct {
 	// Prefix is a command prefix that confines the engine (for example a
 	// namespace wrapper). The same prefix must be used by the egress probe.
 	Prefix []string
+	// CDPUnixSocket, for engines that support it, exposes CDP on a filesystem
+	// Unix socket (required inside a network namespace). Chromium uses a pipe
+	// and ignores this field.
+	CDPUnixSocket string
 	// ExtraArgs are appended after validation against the forbidden list.
 	ExtraArgs []string
 	// Conn tunes the CDP connection.
@@ -257,6 +261,10 @@ func start(ctx context.Context, o Options, args []string, userDir, tmp string) (
 	argv := append(append([]string(nil), o.Prefix...), exe)
 	argv = append(argv, args...)
 	cmd := exec.Command(argv[0], argv[1:]...)
+	if len(o.Prefix) > 0 {
+		// Tell the namespace wrapper that fd 3/4 are the CDP pipe transport.
+		cmd.Env = append(os.Environ(), "NABD_NETNS_CDP_PIPE_FDS=1")
+	}
 	setProcessGroup(cmd)
 	stderr := &tailBuf{}
 	cmd.Stderr = stderr

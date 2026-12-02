@@ -91,6 +91,14 @@ type LightpandaOptions struct {
 	ProbeNoProxy bool
 	// ExtraArgs are appended after validation against the forbidden list.
 	ExtraArgs []string
+	// Prefix is a command prefix that confines the engine (a namespace wrapper).
+	// It is prepended to the executable and every argument.
+	Prefix []string
+	// CDPUnixSocket, when set, is the filesystem path the engine exposes CDP on
+	// (--unix-socket). It is required inside a network namespace, where the
+	// engine's loopback listener is unreachable from the parent; a filesystem
+	// socket is shared through the mount namespace instead.
+	CDPUnixSocket string
 	// StartTimeout bounds spawn -> first successful CDP round-trip. Default 60s.
 	StartTimeout time.Duration
 	// MaxMessageBytes caps WebSocket messages. Default 64 MiB.
@@ -147,17 +155,21 @@ func LightpandaArgs(o LightpandaOptions) ([]string, error) {
 		return nil, err
 	}
 	// --port 0 asks the kernel for a free port; the engine logs the real
-	// address, which removes the check-then-use race entirely.
-	args := []string{
-		"serve",
-		"--host", "127.0.0.1",
-		"--port", "0",
+	// address, which removes the check-then-use race entirely. --unix-socket
+	// cannot be combined with --host/--port (measured on 1.0.6).
+	args := []string{"serve"}
+	if o.CDPUnixSocket != "" {
+		args = append(args, "--unix-socket", o.CDPUnixSocket)
+	} else {
+		args = append(args, "--host", "127.0.0.1", "--port", "0")
+	}
+	args = append(args,
 		"--cdp-max-connections", "1",
 		"--cdp-max-message-size", "67108864",
 		"--disable-metrics",
 		"--log-format", "logfmt",
 		"--log-level", "warn",
-	}
+	)
 	if !o.ProbeNoProxy {
 		if err := loopbackHostPort(o.ProxyAddr); err != nil {
 			return nil, engineErr(EngineCodeInvalidProxyAddr, "", err.Error(),
@@ -319,13 +331,40 @@ func waitLightpandaAddress(ctx context.Context, stderr *tailBuf) (string, error)
 	}
 }
 
+// waitLightpandaSocket waits for --unix-socket mode to create its listening
+// socket. The engine creates it before accepting connections.
+func waitLightpandaSocket(ctx context.Context, path string) error {
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSocket != 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
 // dialLightpandaCDP connects a Conn over the engine's WebSocket endpoint.
-func dialLightpandaCDP(ctx context.Context, addr string, maxMsg int) (*Conn, string, error) {
-	reqURI, browser, err := discoverWSURL(ctx, "tcp", addr, addr)
+// network is "tcp" (address = host:port) or "unix" (address = socket path).
+func dialLightpandaCDP(ctx context.Context, network, addr string, maxMsg int) (*Conn, string, error) {
+	hostHeader := addr
+	if network == "unix" {
+		hostHeader = "localhost"
+	}
+	reqURI, browser, err := discoverWSURL(ctx, network, addr, hostHeader)
 	if err != nil {
 		return nil, "", err
 	}
-	ws, err := dialWS(ctx, "tcp", addr, reqURI, addr, maxMsg, 10*time.Second)
+	if network == "unix" {
+		// ws+unix:///path:/ is not a valid request target; the Unix socket path
+		// already selects the endpoint.
+		reqURI = "/"
+	}
+	ws, err := dialWS(ctx, network, addr, reqURI, hostHeader, maxMsg, 10*time.Second)
 	if err != nil {
 		return nil, "", err
 	}

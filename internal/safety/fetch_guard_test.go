@@ -242,15 +242,34 @@ func TestFetchGuardAuthRequiredTrustedProxyOnly(t *testing.T) {
 		t.Fatalf("trusted proxy auth response = %+v", resp)
 	}
 
+	// Engines that omit authChallenge.origin (measured on Lightpanda 1.0.6: it
+	// sends source=Proxy, scheme=basic, origin="") still receive the credential:
+	// the engine has exactly one proxy, it is loopback-validated, and the proxy
+	// strips Proxy-Authorization before forwarding. The binding that remains is
+	// source=Proxy + scheme=Basic + a configured trusted proxy.
+	m.emit("S1", "Fetch.authRequired", map[string]any{
+		"requestId": "auth_no_origin",
+		"authChallenge": map[string]any{
+			"source": "Proxy",
+			"origin": "",
+			"scheme": "basic",
+		},
+	})
+	rc2 := waitCall(t, m, "Fetch.continueWithAuth")
+	resp2 := rc2.Params["authChallengeResponse"].(map[string]any)
+	if resp2["response"] != "ProvideCredentials" || resp2["password"] != "secret-proxy-token" {
+		t.Fatalf("origin-less proxy challenge response = %+v, want ProvideCredentials", resp2)
+	}
+
 	// Untrusted challenges MUST be cancelled and never receive ProxyAuthToken.
 	untrusted := []map[string]any{
 		{"source": "Server", "origin": "https://example.com", "scheme": "Basic"},
 		{"source": "Server", "origin": "127.0.0.1:43210", "scheme": "Basic"},
+		{"source": "Server", "origin": "", "scheme": "Basic"},
 		{"source": "Proxy", "origin": "127.0.0.1:9999", "scheme": "Basic"},
 		{"source": "Proxy", "origin": "evil.example:43210", "scheme": "Basic"},
 		{"source": "Proxy", "origin": "localhost:43210", "scheme": "Basic"},
 		{"source": "Proxy", "origin": "127.0.0.1:43210", "scheme": "Digest"},
-		{"source": "Proxy", "origin": "", "scheme": "Basic"},
 	}
 	for i, ch := range untrusted {
 		m.emit("S1", "Fetch.authRequired", map[string]any{
@@ -453,4 +472,76 @@ func TestF05AndF12FetchGuardOpenCtxDecoupleAndRingEviction(t *testing.T) {
 
 	// Verify Close cancels the internal loop cleanly.
 	g.Close()
+}
+
+// An origin-less proxy challenge is accepted only when a trusted loopback proxy
+// and a token are configured; without either it must be cancelled.
+func TestFetchGuardOriginlessChallengeRequiresTrustedProxy(t *testing.T) {
+	m := newMockCDPConn()
+	g, err := NewFetchGuard(m, FetchGuardConfig{SessionID: "S1", Mode: ModeReadOnly})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := g.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	waitCall(t, m, "Network.enable")
+
+	m.emit("S1", "Fetch.authRequired", map[string]any{
+		"requestId":     "no_proxy",
+		"authChallenge": map[string]any{"source": "Proxy", "origin": "", "scheme": "Basic"},
+	})
+	rc := waitCall(t, m, "Fetch.continueWithAuth")
+	resp := rc.Params["authChallengeResponse"].(map[string]any)
+	if resp["response"] != "CancelAuth" {
+		t.Fatalf("origin-less challenge without trusted proxy = %+v, want CancelAuth", resp)
+	}
+	if _, leaked := resp["password"]; leaked {
+		t.Fatal("token leaked without a trusted proxy")
+	}
+}
+
+// Repeated challenges for one request are bounded, then cancelled (fail closed).
+func TestFetchGuardAuthRetryBounded(t *testing.T) {
+	m := newMockCDPConn()
+	g, err := NewFetchGuard(m, FetchGuardConfig{
+		SessionID:        "S1",
+		Mode:             ModeReadOnly,
+		TrustedProxyAddr: "127.0.0.1:43210",
+		ProxyAuthToken:   "tok",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := g.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer g.Close()
+	waitCall(t, m, "Network.enable")
+
+	for i := 0; i < maxProxyAuthTries; i++ {
+		m.emit("S1", "Fetch.authRequired", map[string]any{
+			"requestId":     "loop",
+			"authChallenge": map[string]any{"source": "Proxy", "origin": "", "scheme": "Basic"},
+		})
+		rc := waitCall(t, m, "Fetch.continueWithAuth")
+		resp := rc.Params["authChallengeResponse"].(map[string]any)
+		if resp["response"] != "ProvideCredentials" {
+			t.Fatalf("attempt %d response = %+v, want ProvideCredentials", i, resp)
+		}
+	}
+	m.emit("S1", "Fetch.authRequired", map[string]any{
+		"requestId":     "loop",
+		"authChallenge": map[string]any{"source": "Proxy", "origin": "", "scheme": "Basic"},
+	})
+	rc := waitCall(t, m, "Fetch.continueWithAuth")
+	resp := rc.Params["authChallengeResponse"].(map[string]any)
+	if resp["response"] != "CancelAuth" {
+		t.Fatalf("retry beyond cap response = %+v, want CancelAuth", resp)
+	}
 }

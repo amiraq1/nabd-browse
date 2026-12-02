@@ -84,7 +84,16 @@ type FetchGuard struct {
 	prevHead  int
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
+
+	// authTries bounds credential retries per request. An engine that keeps
+	// re-challenging (wrong/expired token) must not hammer the proxy: after
+	// maxProxyAuthTries the challenge is cancelled, which fails closed.
+	authMu    sync.Mutex
+	authTries map[string]int
 }
+
+// maxProxyAuthTries is the maximum number of credential answers per request.
+const maxProxyAuthTries = 3
 
 // NewFetchGuard constructs a FetchGuard over conn.
 func NewFetchGuard(conn CDPConn, cfg FetchGuardConfig) (*FetchGuard, error) {
@@ -107,6 +116,7 @@ func NewFetchGuard(conn CDPConn, cfg FetchGuardConfig) (*FetchGuard, error) {
 		cfg:        cfg,
 		pageOrigin: originOf(cfg.PageOrigin),
 		prevURL:    map[string]string{},
+		authTries:  map[string]int{},
 	}, nil
 }
 
@@ -348,6 +358,21 @@ func (g *FetchGuard) handleAuthRequired(ctx context.Context, raw json.RawMessage
 	defer cancel()
 
 	if g.shouldProvideProxyAuth(ar) {
+		if !g.allowAuthAttempt(ar.RequestID) {
+			g.emitViolation(Violation{
+				Time:   time.Now(),
+				Kind:   "auth_challenge_cancelled",
+				Origin: ar.AuthChallenge.Origin,
+				Reason: "proxy_auth_retry_limit",
+			})
+			_ = g.conn.Call(cctx, g.cfg.SessionID, "Fetch.continueWithAuth", map[string]any{
+				"requestId": ar.RequestID,
+				"authChallengeResponse": map[string]any{
+					"response": "CancelAuth",
+				},
+			}, nil)
+			return
+		}
 		_ = g.conn.Call(cctx, g.cfg.SessionID, "Fetch.continueWithAuth", map[string]any{
 			"requestId": ar.RequestID,
 			"authChallengeResponse": map[string]any{
@@ -373,6 +398,21 @@ func (g *FetchGuard) handleAuthRequired(ctx context.Context, raw json.RawMessage
 	}, nil)
 }
 
+// allowAuthAttempt records one credential answer and reports whether the
+// request is still under the retry cap.
+func (g *FetchGuard) allowAuthAttempt(requestID string) bool {
+	if requestID == "" {
+		return true
+	}
+	g.authMu.Lock()
+	defer g.authMu.Unlock()
+	g.authTries[requestID]++
+	if len(g.authTries) > 4096 {
+		g.authTries = map[string]int{}
+	}
+	return g.authTries[requestID] <= maxProxyAuthTries
+}
+
 func (g *FetchGuard) shouldProvideProxyAuth(ar authRequiredWire) bool {
 	if g.cfg.ProxyAuthToken == "" || g.cfg.TrustedProxyAddr == "" {
 		return false
@@ -382,6 +422,16 @@ func (g *FetchGuard) shouldProvideProxyAuth(ar authRequiredWire) bool {
 	}
 	if !strings.EqualFold(strings.TrimSpace(ar.AuthChallenge.Scheme), "Basic") {
 		return false
+	}
+	// Engines differ in how much they report about the challenge. Chromium
+	// supplies authChallenge.origin, which is matched exactly. Lightpanda 1.0.6
+	// sends source=Proxy, scheme=basic and an EMPTY origin (measured), so an
+	// empty origin is accepted only when a trusted loopback proxy is configured:
+	// that engine has exactly one proxy (--http-proxy, loopback-validated), the
+	// credential is only ever sent to it, and the proxy strips
+	// Proxy-Authorization before forwarding to any origin.
+	if strings.TrimSpace(ar.AuthChallenge.Origin) == "" {
+		return true
 	}
 	return matchesTrustedProxyOrigin(ar.AuthChallenge.Origin, g.cfg.TrustedProxyAddr)
 }

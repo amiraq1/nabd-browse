@@ -271,6 +271,23 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		bridgeAddr = fmt.Sprintf("127.0.0.1:%d", bPort)
 	}
 
+	// Lightpanda inside a network namespace cannot answer a proxy auth
+	// challenge for CONNECT (measured: no Fetch.authRequired for tunnels), so
+	// the namespace boundary replaces proxy credentials: the proxy listens on a
+	// 0600 Unix socket in a 0700 directory reachable only through the bridge,
+	// and the engine carries no credential at all.
+	engineName := opts.CDP.Engine
+	if engineName == "" {
+		if k, kerr := engine.RequestedFromEnv(nil); kerr == nil && k != engine.KindAuto {
+			engineName = string(k)
+		}
+	}
+	lightpandaNetns := useNetns && engineName == string(engine.KindLightpanda)
+	proxyAuthToken := authToken
+	if lightpandaNetns {
+		proxyAuthToken = ""
+	}
+
 	prober := opts.EgressProber
 	if prober == nil {
 		probeCDP := opts.CDP
@@ -363,7 +380,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	}
 	blockTracker := &proxyBlockTracker{}
 	proxyCfg := proxy.Config{
-		AuthToken:         authToken,
+		AuthToken:         proxyAuthToken,
 		UnixSocketPath:    sockPath,
 		TestOriginHost:    testHost,
 		TestOriginHandler: testHandler,
@@ -381,6 +398,9 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		cdpOpts.Prefix = egress.NetnsPrefix(sockPath)
 		cdpOpts.ProxyAddr = bridgeAddr
 		trustedProxy = bridgeAddr
+		if lightpandaNetns && sockDir != "" {
+			cdpOpts.CDPUnixSocket = filepath.Join(sockDir, "cdp.sock")
+		}
 	} else {
 		cdpOpts.ProxyAddr = px.Addr()
 	}
@@ -452,7 +472,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		Mode:                    parsedMode,
 		TrustedProxyAddr:        trustedProxy,
 		ProxyAuthUser:           "nabd",
-		ProxyAuthToken:          authToken,
+		ProxyAuthToken:          proxyAuthToken,
 		AllowNonGetWithinWindow: windowFn,
 		AllowCrossOrigin:        windowFn,
 	})

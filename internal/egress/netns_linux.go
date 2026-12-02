@@ -128,6 +128,11 @@ func bringUpLoopback() error {
 	}
 }
 
+// requestedProxyListenAddr finds the child's proxy address and returns the
+// index of the argument that must be rewritten to the in-namespace bridge.
+//
+// Chromium uses --proxy-server=http://host:port; Lightpanda uses the space
+// form --http-proxy http://host:port (its flag parser rejects --flag=value).
 func requestedProxyListenAddr(childArgs []string) (argIdx int, listenAddr string) {
 	argIdx = -1
 	for i, arg := range childArgs {
@@ -139,6 +144,14 @@ func requestedProxyListenAddr(childArgs []string) (argIdx int, listenAddr string
 				}
 			}
 			return i, "127.0.0.1:0"
+		}
+		if arg == "--http-proxy" && i+1 < len(childArgs) {
+			if u, err := url.Parse(childArgs[i+1]); err == nil && u.Host != "" {
+				if _, port, err := net.SplitHostPort(u.Host); err == nil && port != "" && port != "0" {
+					return i + 1, u.Host
+				}
+			}
+			return i + 1, "127.0.0.1:0"
 		}
 	}
 	return -1, "127.0.0.1:0"
@@ -204,8 +217,14 @@ func runNetnsWrapper() {
 			}
 		}()
 
-		if proxyIdx >= 0 && childArgs[proxyIdx] != fmt.Sprintf("--proxy-server=http://127.0.0.1:%d", bridgePort) {
-			childArgs[proxyIdx] = fmt.Sprintf("--proxy-server=http://127.0.0.1:%d", bridgePort)
+		if proxyIdx >= 0 {
+			bridgeURL := fmt.Sprintf("http://127.0.0.1:%d", bridgePort)
+			if strings.HasPrefix(childArgs[proxyIdx], "--proxy-server=") {
+				childArgs[proxyIdx] = "--proxy-server=" + bridgeURL
+			} else {
+				// Lightpanda: the value is a separate argv element.
+				childArgs[proxyIdx] = bridgeURL
+			}
 		}
 	}
 
@@ -232,9 +251,12 @@ func runNetnsWrapper() {
 	}
 	cmd.SysProcAttr = sysAttr
 
-	// Pass down CDP pipe file descriptors (fd 3 and fd 4) if present.
+	// Pass down CDP pipe file descriptors (fd 3 and fd 4) only when the parent
+	// explicitly says they are the Chromium pipe transport. Touching fds 3/4
+	// speculatively corrupts unrelated descriptors and has been measured to
+	// close the Go runtime's own epoll fd ("netpoll failed").
 	var f3, f4 *os.File
-	if fdIsOpen(3) && fdIsOpen(4) {
+	if os.Getenv("NABD_NETNS_CDP_PIPE_FDS") == "1" && fdIsOpen(3) && fdIsOpen(4) {
 		f3 = os.NewFile(3, "cdp-in")
 		f4 = os.NewFile(4, "cdp-out")
 		cmd.ExtraFiles = []*os.File{f3, f4}
