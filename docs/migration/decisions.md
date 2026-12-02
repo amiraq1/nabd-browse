@@ -92,7 +92,10 @@ would add calls to a hot startup path that G1 freezes. It is available to
 `evidence/D/01` and `evidence/E/01` are earlier runs whose assertions were
 wrong (the first expected `Page.navigate` to error; the second had a build
 error from a helper in the wrong package). They stay in the pack so the history
-is auditable.
+is auditable. `evidence/W0/04-04-test-race.txt` is the first race run of this
+closure work: it failed because the new test's challenge collector appended to a
+slice without a lock. The collector was fixed and every assertion rerun;
+`evidence/W0/05-05-full-race-with-engine.txt` is the passing run that counts.
 
 ## D-9 — No new third-party dependency
 
