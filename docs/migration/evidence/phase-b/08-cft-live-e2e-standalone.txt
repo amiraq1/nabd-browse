@@ -1,0 +1,40 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_a_cft.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:31:12Z
+GIT_SHA: d566f4a253d9fb4c1f4aef454e2e18d8019b03df (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+BIN=.nabd-browse/cache/chrome-headless-shell/131.0.6778.85/chrome-headless-shell-linux64/chrome-headless-shell
+ldd: all shared libs found
+Google Chrome for Testing 131.0.6778.85
+64887dbeca3bc2230fa0ec57d20b0a4f2eb9ce039a432a3814270588a3ebc562  .nabd-browse/cache/chrome-headless-shell/131.0.6778.85/chrome-headless-shell-linux64/chrome-headless-shell
+=== RUN   TestLiveE2E
+=== RUN   TestLiveE2E/CanaryEgressIsolation
+=== RUN   TestLiveE2E/ArabicRTLAndBidiSanitization
+=== RUN   TestLiveE2E/FormFillAndPasswordRedaction
+=== RUN   TestLiveE2E/SensitiveActionApprovalGate
+=== RUN   TestLiveE2E/InjectionDefenseUntrustedData
+    live_e2e_test.go:496: Extract failed: agent: read page info: cdp: Page.getNavigationHistory: -32000 Not attached to an active page
+=== RUN   TestLiveE2E/BlockedDestinationsAndProductionSSRF
+=== RUN   TestLiveE2E/RedirectToPrivateBlocked
+=== RUN   TestLiveE2E/MetaRefreshToPrivateBlocked
+=== RUN   TestLiveE2E/HugePageTruncationInteractiveAndMarkdown
+=== RUN   TestLiveE2E/ObscuredAndDisabledNotInteractable
+--- FAIL: TestLiveE2E (20.07s)
+    --- PASS: TestLiveE2E/CanaryEgressIsolation (7.81s)
+    --- PASS: TestLiveE2E/ArabicRTLAndBidiSanitization (0.28s)
+    --- PASS: TestLiveE2E/FormFillAndPasswordRedaction (0.88s)
+    --- PASS: TestLiveE2E/SensitiveActionApprovalGate (0.07s)
+    --- FAIL: TestLiveE2E/InjectionDefenseUntrustedData (0.03s)
+    --- PASS: TestLiveE2E/BlockedDestinationsAndProductionSSRF (0.10s)
+    --- PASS: TestLiveE2E/RedirectToPrivateBlocked (0.08s)
+    --- PASS: TestLiveE2E/MetaRefreshToPrivateBlocked (0.39s)
+    --- PASS: TestLiveE2E/HugePageTruncationInteractiveAndMarkdown (0.94s)
+    --- PASS: TestLiveE2E/ObscuredAndDisabledNotInteractable (0.19s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/test	20.090s
+FAIL
+
+=== END ===
+EXIT_CODE=1

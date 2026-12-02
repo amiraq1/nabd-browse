@@ -19,3 +19,13 @@
 ## DEC-005 (Phase A): Socket Observation Without `strace`/`nft`/`iptables`
 - **Reality:** WSL2 `Ubuntu 24.04.5 LTS` lacks `strace`, `nft`, and `iptables`, while `unshare -Urn`, `ss`, and `/proc/net/tcp{,6}` are available (`01-env-audit.txt`).
 - **Decision:** Phase E S1 process-level socket telemetry will use `/proc/<pid>/net/tcp{,6}` + `ss` inside unprivileged `netns` (no fallback to weak assertions).
+
+## DEC-006 (Phase B): Pre-existing `Page.navigate` / `loadEventFired` Correlation Race on Form Submit
+- **Observation:** In `phase-b/08-cft-live-e2e-standalone.txt`, `TestLiveE2E` passed 9/10 subtests on `chrome-headless-shell` 131.0.6778.85, failing once at `InjectionDefenseUntrustedData` (`live_e2e_test.go:496`: `Page.getNavigationHistory: -32000 Not attached to an active page`). The identical failure had already occurred on unmodified Phase A code in `phase-a/08-chromium-cdp-runtime-trace-2.txt:25`.
+- **Root Cause:** `SensitiveActionApprovalGate` immediately before `InjectionDefenseUntrustedData` submits `POST /account/delete`. `cdp/page.go:98` matches any `Page.loadEventFired` with the same `SessionID` without correlating `LoaderID` (`Page.frameNavigated`), and `agent/actions.go:486` discards `PageInfo` errors (`_`), allowing `Goto("injection-defense.html")` to return on the prior submit's load event mid-swap.
+- **Decision:** Keep `cdp/page.go` and `agent/actions.go` untouched in Phase B to strictly preserve existing Chromium behavior ("no behavior change"), and fix navigation event/loader correlation properly in Phase D (`Preserve event ordering and request correlation`) without retries or sleeps.
+
+## DEC-007 (Phase B): Zero Public API Diff Strategy (`internal/engine`)
+- **Decision:** Implemented `Engine`, `Process`, `Capabilities`, `ResolvedConfig`, `SelectionDiagnostic`, `Registry`, `ChromiumAdapter`, and `LightpandaStub` in `internal/engine`, keeping `package nabdbrowse` (`browse.go`) unchanged (`0`-line diff vs Phase A `go doc -all .`).
+- **Egress-First Ordering Preserved:** Config resolution validates unknown engine names fail-closed immediately (`INVALID_ENGINE_CONFIG`), while explicit/default Chromium defers `ProbeBinary` until after `egress.Check` so missing-binary calls under `!nbrowse_dev_bypass` preserve `EGRESS_UNENFORCED` (`TestOpenWithControlDevBypassEgressDisabledInDefaultBuild`). `auto` resolves available binaries before creating engine-specific egress probers.
+

@@ -1,0 +1,31 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_b_verify.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:28:36Z
+GIT_SHA: d566f4a253d9fb4c1f4aef454e2e18d8019b03df (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== Layer-4 import boundary check ===
+PASS: Layer-4 import boundary intact
+=== Public API go doc diff vs Phase A baseline ===
+PASS: 0-line diff on public Go API (go doc -all .)
+=== Build check without release dev/test tags ===
+PASS: clean release binary
+=== Unit tests & MCP contract goldens (-race -short, excluding live ./test) ===
+ok  	github.com/amiraq1/nabd-browse	2.067s
+ok  	github.com/amiraq1/nabd-browse/cmd/nbrowse	8.000s
+ok  	github.com/amiraq1/nabd-browse/internal/agent	1.587s
+ok  	github.com/amiraq1/nabd-browse/internal/audit	4.569s
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	3.121s
+ok  	github.com/amiraq1/nabd-browse/internal/egress	2.620s
+ok  	github.com/amiraq1/nabd-browse/internal/engine	1.089s
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	1.466s
+ok  	github.com/amiraq1/nabd-browse/internal/safety	5.019s
+ok  	github.com/amiraq1/nabd-browse/internal/session	2.009s
+ok  	github.com/amiraq1/nabd-browse/mcp	1.395s
+=== CI build-tag tests ===
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	1.105s
+ok  	github.com/amiraq1/nabd-browse/internal/egress	1.472s
+
+=== END ===
+EXIT_CODE=0

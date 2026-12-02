@@ -9,6 +9,7 @@ import (
 	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/cdp"
 	"github.com/amiraq1/nabd-browse/internal/egress"
+	"github.com/amiraq1/nabd-browse/internal/engine"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 	"github.com/amiraq1/nabd-browse/internal/session"
 )
@@ -34,11 +35,15 @@ type SessionConfig struct {
 	MemoryPollInterval time.Duration
 	CgroupMemoryPath   string
 
-	ExecPath        string
-	NoSandbox       bool
-	EnginePrefix    []string
-	ExtraArgs       []string
-	DevBypassEgress bool
+	ExecPath         string
+	Engine           string
+	LightpandaPath   string
+	ChromePath       string
+	EngineConfigPath string
+	NoSandbox        bool
+	EnginePrefix     []string
+	ExtraArgs        []string
+	DevBypassEgress  bool
 
 	ApprovalTTL      time.Duration
 	CustomPolicy     *safety.CustomPolicy
@@ -89,9 +94,13 @@ func OpenManaged(ctx context.Context, cfg SessionConfig) (*ManagedAgent, error) 
 			Prefix:    cfg.EnginePrefix,
 			ExtraArgs: cfg.ExtraArgs,
 		},
-		DevBypass:   cfg.DevBypassEgress,
-		AuditLogger: aud,
-		Now:         cfg.Now,
+		Engine:           cfg.Engine,
+		LightpandaPath:   cfg.LightpandaPath,
+		ChromePath:       cfg.ChromePath,
+		EngineConfigPath: cfg.EngineConfigPath,
+		DevBypass:        cfg.DevBypassEgress,
+		AuditLogger:      aud,
+		Now:              cfg.Now,
 	})
 	if err != nil {
 		return nil, err
@@ -144,6 +153,12 @@ func (m *ManagedAgent) ProfileDir() string { return m.sess.ProfileDir() }
 
 // EnginePid returns the OS PID of the browser engine, or 0 if unavailable.
 func (m *ManagedAgent) EnginePid() int { return m.sess.EnginePid() }
+
+// EngineSelection returns the startup engine selection diagnostic metadata.
+func (m *ManagedAgent) EngineSelection() engine.SelectionDiagnostic { return m.sess.EngineSelection() }
+
+// Capabilities returns the active engine capabilities detected at startup.
+func (m *ManagedAgent) Capabilities() engine.Capabilities { return m.sess.Capabilities() }
 
 // State returns the session lifecycle state.
 func (m *ManagedAgent) State() string { return string(m.sess.State()) }

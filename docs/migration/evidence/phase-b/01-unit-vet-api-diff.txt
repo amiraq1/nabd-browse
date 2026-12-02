@@ -1,0 +1,15 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_b_verify.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:24:04Z
+GIT_SHA: d566f4a253d9fb4c1f4aef454e2e18d8019b03df (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+# github.com/amiraq1/nabd-browse/internal/engine
+internal/engine/chromium.go:131:9: cannot use 1st function result (value of type *cdp.Page) as Page value in return statement: *cdp.Page does not implement Page (*cdp.Page.SessionID is a field, not a method)
+# github.com/amiraq1/nabd-browse/internal/engine
+# [github.com/amiraq1/nabd-browse/internal/engine]
+vet: internal/engine/chromium.go:131:9: cannot use 1st function result (value of type *cdp.Page) as Page value in return statement: *cdp.Page does not implement Page (*cdp.Page.SessionID is a field, not a method)
+
+=== END ===
+EXIT_CODE=1

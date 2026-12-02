@@ -13,6 +13,7 @@ import (
 	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/cdp"
 	"github.com/amiraq1/nabd-browse/internal/egress"
+	"github.com/amiraq1/nabd-browse/internal/engine"
 	"github.com/amiraq1/nabd-browse/internal/proxy"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
@@ -106,8 +107,12 @@ type Options struct {
 	// Defaults to true when MemoryLimitBytes > 0 (zero-value struct keeps default true via New/Open).
 	AllowUnmeasurableMemory bool
 
-	CDP       cdp.Options
-	DevBypass bool
+	CDP              cdp.Options
+	Engine           string // "chromium", "lightpanda", "auto", or "" (env/config/default)
+	LightpandaPath   string
+	ChromePath       string
+	EngineConfigPath string
+	DevBypass        bool
 	// EgressProber overrides the prober passed to egress.Check; defaults to egress.ChromeProber.
 	EgressProber egress.Prober
 	// EgressTimeout overrides egress.Config.Timeout.
@@ -119,13 +124,15 @@ type Options struct {
 	TestOriginHandler http.Handler
 
 	// Injectable dependencies for deterministic testing.
-	EgressCheck  EgressChecker
-	Launcher     Launcher
-	StartProxy   ProxyStarter
-	MemoryReader MemoryReader
-	AuditLogger  AuditLogger
-	Now          func() time.Time
-	Rand         io.Reader
+	EgressCheck    EgressChecker
+	EngineRegistry *engine.Registry
+	OnEngineSelect func(engine.SelectionDiagnostic)
+	Launcher       Launcher
+	StartProxy     ProxyStarter
+	MemoryReader   MemoryReader
+	AuditLogger    AuditLogger
+	Now            func() time.Time
+	Rand           io.Reader
 }
 
 type testOriginCtxKey struct{}
