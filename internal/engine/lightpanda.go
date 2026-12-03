@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -730,6 +731,7 @@ func (p *lightpandaProcess) NewPage(ctx context.Context) (Page, error) {
 		cancel()
 		return nil, err
 	}
+	_ = p.Call(ctx, a.SessionID, "Network.enable", nil, nil)
 
 	p.targetMu.Lock()
 	p.targets[t.TargetID] = struct{}{}
@@ -827,6 +829,10 @@ func (p *lightpandaPage) Navigate(ctx context.Context, rawURL string) error {
 	waiter := cdp.BeginNavigationWait(p.proc, p.sessionID)
 	waiter.SetExpectedURL(rawURL)
 	defer waiter.Close()
+	respCh, unsubResp := p.proc.Subscribe("Network.responseReceived")
+	defer unsubResp()
+	failCh, unsubFail := p.proc.Subscribe("Network.loadingFailed")
+	defer unsubFail()
 
 	var r struct {
 		FrameID   string `json:"frameId"`
@@ -842,7 +848,64 @@ func (p *lightpandaPage) Navigate(ctx context.Context, rawURL string) error {
 	if r.FrameID != "" && r.LoaderID == "" {
 		return nil
 	}
-	return waiter.Wait(ctx, r.FrameID, r.LoaderID, safeTarget, p.proc.Done(), p.proc.Err)
+	if err := waiter.Wait(ctx, r.FrameID, r.LoaderID, safeTarget, p.proc.Done(), p.proc.Err); err != nil {
+		return err
+	}
+	return checkLightpandaDocumentNetworkFailure(p.sessionID, r.LoaderID, safeTarget, respCh, failCh)
+}
+
+// checkLightpandaDocumentNetworkFailure fails closed when Lightpanda 1.0.6 emits
+// Page.loadEventFired for an HTTP(S) document whose proxy/network load failed
+// cleanly with status 0 or Network.loadingFailed instead of Page.navigate errorText.
+func checkLightpandaDocumentNetworkFailure(sessionID, loaderID, safeTarget string, respCh, failCh <-chan cdp.Event) error {
+	for {
+		select {
+		case ev, ok := <-failCh:
+			if !ok {
+				failCh = nil
+				continue
+			}
+			if ev.SessionID != sessionID {
+				continue
+			}
+			var lf struct {
+				LoaderID  string `json:"loaderId"`
+				Type      string `json:"type"`
+				ErrorText string `json:"errorText"`
+			}
+			if json.Unmarshal(ev.Params, &lf) == nil && lf.Type == "Document" && (loaderID == "" || lf.LoaderID == loaderID) {
+				txt := strings.TrimSpace(lf.ErrorText)
+				if txt == "" {
+					txt = "net::ERR_FAILED"
+				}
+				return &cdp.NavError{URL: safeTarget, Text: txt}
+			}
+		case ev, ok := <-respCh:
+			if !ok {
+				respCh = nil
+				continue
+			}
+			if ev.SessionID != sessionID {
+				continue
+			}
+			var rr struct {
+				LoaderID string `json:"loaderId"`
+				Type     string `json:"type"`
+				Response struct {
+					URL    string `json:"url"`
+					Status int    `json:"status"`
+				} `json:"response"`
+			}
+			if json.Unmarshal(ev.Params, &rr) == nil && rr.Type == "Document" && (loaderID == "" || rr.LoaderID == loaderID) && rr.Response.Status == 0 {
+				low := strings.ToLower(strings.TrimSpace(rr.Response.URL))
+				if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") {
+					return &cdp.NavError{URL: safeTarget, Text: "net::ERR_PROXY_CONNECTION_FAILED (status=0)"}
+				}
+			}
+		default:
+			return nil
+		}
+	}
 }
 
 func sanitizeSafeURL(raw string) string {

@@ -179,46 +179,51 @@
       "lightpanda": "PASS",
       "evidence": [
         "docs/migration/evidence/phase-c/03-lp-407-and-ws-facts.txt",
-        "docs/migration/evidence/phase-d/04-unit-vet-api-diff.txt",
-        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt"
+        "docs/migration/evidence/phase-e/04-session-s3-drop.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-e/08-neg-ctrl-s2-proxy-ssrf.txt",
+        "docs/migration/evidence/phase-e/11-neg-ctrl-s3-proxy-keepalive.txt"
       ],
-      "notes": "--http-proxy http://127.0.0.1:<port> + Linux netns Unix-socket bridge PASS after fixing netns_linux.go FD 3/4 pipe detection (TestNetnsProxyBridgeWithoutPipeFDs). Env poisoning & negative controls run in Phase E S3."
+      "notes": "--http-proxy http://127.0.0.1:<port> + Linux netns bridge + poisoned proxy env stripping + mid-session proxy kill fail-closed (status=0 -> NavError) + DNS rebinding/pinning + negative controls PASS."
     },
     {
       "id": "proxy_authentication",
       "capability": "Proxy authentication",
       "required": true,
       "chromium": "PASS",
-      "lightpanda": "PARTIAL",
+      "lightpanda": "PASS",
       "evidence": [
-        "docs/migration/evidence/phase-c/03-lp-407-and-ws-facts.txt",
-        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt"
+        "docs/migration/evidence/phase-e/01-proxy-s2-s4.txt",
+        "docs/migration/evidence/phase-e/12-neg-ctrl-s4-proxy-auth-leak.txt",
+        "docs/migration/evidence/phase-e/13-neg-ctrl-s4-secret-leak.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt"
       ],
-      "notes": "Live 407 -> Fetch.authRequired (Source=Proxy, Origin='') + AllowEmptyProxyAuthOrigin works without credentials in argv; negative controls & upstream 407->502 bypass tests run in Phase E S4."
+      "notes": "Live 407 -> Fetch.authRequired, wrong auth rejected 407, upstream Proxy-Authorization/Proxy-Connection stripped, upstream 407 -> 502, CONNECT blocked, zero credentials/secrets in argv/env/logs/MCP/audit + negative controls PASS."
     },
     {
       "id": "websocket_egress_control",
       "capability": "WebSocket egress control",
       "required": true,
       "chromium": "PARTIAL",
-      "lightpanda": "PARTIAL",
+      "lightpanda": "PASS",
       "evidence": [
         "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
-        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-e/06-neg-ctrl-s1-egress.txt"
       ],
-      "notes": "Lightpanda wsCanaryDirectHits=0 (FetchGuard + proxy), Network.webSocketCreated=0; full netns WS canary & negative control run in Phase E S1/S2."
+      "notes": "Lightpanda live netns session blocked new WebSocket() (0 canary hits, 0 non-loopback sockets; unconfined negative control hit /ws); Network.webSocketCreated remains unemitted."
     },
     {
       "id": "session_isolation",
       "capability": "Session isolation (contexts, cookies, storage)",
       "required": true,
       "chromium": "PARTIAL",
-      "lightpanda": "UNKNOWN",
+      "lightpanda": "PASS",
       "evidence": [
-        "docs/migration/evidence/phase-c/07-unit-and-lp-100cycles.txt",
-        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt"
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-e/15-neg-ctrl-s6-shared-proc-leak.txt"
       ],
-      "notes": "Per-session 0700 HOME/XDG/TMPDIR verified cleaned on close; dedicated concurrent/sequential cookie/localStorage/IndexedDB isolation matrix runs in Phase E S6."
+      "notes": "Concurrent & sequential cookie/localStorage isolation verified live, ProfileEphemeral dir cleanup, 10 SIGKILL crash recoveries + ctx cancel with 0 orphan PIDs/sockets, and shared-process negative control PASS."
     },
     {
       "id": "persistent_profile",
@@ -228,9 +233,10 @@
       "lightpanda": "FAIL",
       "evidence": [
         "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
         "docs/migration/evidence/phase-a/04-lightpanda-help.txt"
       ],
-      "notes": "Lightpanda 1.0.6 lacks --user-data-dir. Public API and MCP fail closed cleanly with POLICY_DENIED / UNSUPPORTED_ENGINE_CAPABILITY; evaluated for Gate G3 in Phase H."
+      "notes": "Lightpanda 1.0.6 lacks --user-data-dir. Public API and MCP fail closed cleanly with POLICY_DENIED / UNSUPPORTED_ENGINE_CAPABILITY (0 spawned processes); evaluated for Gate G3 in Phase H."
     },
     {
       "id": "shutdown_and_crash_detection",
@@ -240,9 +246,9 @@
       "lightpanda": "PASS",
       "evidence": [
         "docs/migration/evidence/phase-c/07-unit-and-lp-100cycles.txt",
-        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt"
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt"
       ],
-      "notes": "Process-group SIGTERM->SIGKILL, Done(), ErrCrashed, and 100/100 leak-free shutdowns PASS -race (daemon_unix.go matches Lightpanda --unix-socket)."
+      "notes": "Process-group SIGTERM->SIGKILL, Done(), ErrCrashed, 100-cycle leak check, and 10 live SIGKILL crash recoveries PASS -race."
     },
     {
       "id": "resource_monitoring",
@@ -252,7 +258,7 @@
       "lightpanda": "PASS",
       "evidence": [
         "docs/migration/evidence/phase-c/07-unit-and-lp-100cycles.txt",
-        "docs/migration/evidence/phase-d/04-unit-vet-api-diff.txt"
+        "docs/migration/evidence/phase-e/18-phase-e-unit-vet-api.txt"
       ],
       "notes": "/proc/<pid> RSS/PSS tree monitor (stats_linux.go) implemented and verified under -race."
     },
@@ -261,12 +267,14 @@
       "capability": "No unintended egress incl. telemetry",
       "required": true,
       "chromium": "PARTIAL",
-      "lightpanda": "UNKNOWN",
+      "lightpanda": "PASS",
       "evidence": [
-        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
-        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+        "docs/migration/evidence/phase-e/04-session-s3-drop.txt",
+        "docs/migration/evidence/phase-e/07-neg-ctrl-s1-telemetry-env.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-e/06-neg-ctrl-s1-egress.txt"
       ],
-      "notes": "LIGHTPANDA_DISABLE_TELEMETRY=true + --disable-metrics forced and CanaryEgress 0 hits in E2E; full /proc/<pid>/net/tcp{,6} + ss socket inspection with negative control runs in Phase E S1."
+      "notes": "LIGHTPANDA_DISABLE_TELEMETRY=true + --disable-metrics forced against false parent env, /proc/<pid>/net/{tcp,tcp6,udp,udp6} clean idle/active (0 UDP/external/wildcard), S1 fixture (fetch/XHR/img/script/link/form/EventSource/WS/302) = 0 canary hits + negative controls PASS."
     },
     {
       "id": "unicode_arabic_rtl_fidelity",

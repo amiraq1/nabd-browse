@@ -65,5 +65,20 @@
 ## DEC-014 (Phase D): Honest `UNKNOWN_OUTCOME` & Sensitive Keyword Behavior
 - **Observation (`phase-d/05-lp-live-e2e.txt`):** On Lightpanda 1.0.6, sync XHR during `onmousedown` blocks `Input.dispatchMouseEvent` deterministically; short deadline triggers `OutcomeLedger` `UNKNOWN_OUTCOME` lock (allowing read-only `Snapshot`, blocking further mutations until out-of-band `ResolveUnknownOutcome`), and Arabic confirmation keyword `تأكيد` properly enforces `APPROVAL_REQUIRED`.
 
+## DEC-015 (Phase E): Dead-Proxy `status=0` Fail-Closed Fix (`lightpanda.go`)
+- **Security Gap Caught Live (`phase-e/02-session-s3-drop.txt`):** When the local proxy died mid-session (`s.proxy.Close()`), Lightpanda 1.0.6 emitted `Page.navigate` with `ErrorText == ""` and fired `Page.loadEventFired` over an empty document (`title: ""`, `body: ""`), while `Network.responseReceived` reported `type: "Document"`, `response.status: 0` (meaning `Goto` could falsely report navigation success).
+- **Decision:** Enabled `Network.enable` in `lightpandaProcess.NewPage` and added `checkLightpandaDocumentNetworkFailure` in `internal/engine/lightpanda.go` so any HTTP(S) `Document` `Network.loadingFailed` or `Network.responseReceived` with `status == 0` fails closed with `*cdp.NavError`.
+
+## DEC-016 (Phase E / S8): Honest Isolation Differences & Fail-Closed Confinement Boundary
+- **Architecture Comparison (Chromium vs Lightpanda 1.0.6):**
+  - **Chromium:** Multi-process architecture providing an internal userland renderer sandbox (`seccomp-bpf` + namespaces when `!NoSandbox`), Site Isolation, AND Nabd's outer Linux `unshare -Urn` + loopback-bridged authenticating SSRF proxy + `FetchGuard`.
+  - **Lightpanda:** Single Zig process **without** Chromium's internal `seccomp-bpf` / renderer sandbox or `--user-data-dir` persistence. Built-in Lightpanda flags (`--block-private-networks`, `--block-cidrs`) are defense-in-depth at best and NEVER trusted as primary security boundaries.
+- **Load-Bearing Confinement for Lightpanda:**
+  1. Outer Linux `unshare -Urn --kill-child` network namespace + Stage 2 UID drop + in-namespace TCP->Unix bridge (`0700`/`0600`).
+  2. Strict allowlisted child environment (`LIGHTPANDA_DISABLE_TELEMETRY=true` forced, all case variants of `HTTP(S)_PROXY`/`ALL_PROXY`/`NO_PROXY` stripped, isolated `0700` `HOME`/`XDG_*`/`TMPDIR` removed on shutdown/crash).
+  3. Authenticating local SSRF/DNS-pinning proxy (`407 -> Fetch.authRequired`, upstream `407 -> 502`, zero credentials in argv/env) + `FetchGuard` + strict argv flag allowlist (`--insecure-disable-tls-host-verification` permanently unreachable).
+- **Non-Negotiable Platform Policy:** On any OS/environment lacking verified `unshare -Urn` egress confinement (including Windows, Termux without root/userns, or restricted containers), Lightpanda production sessions MUST remain blocked (`POLICY_DENIED / EGRESS_UNENFORCED`) unless explicitly built with `-tags nbrowse_dev_bypass` and `DevBypassEgress=true`. Never ship Lightpanda as default or unrestricted outside `netns`.
+
+
 
 
