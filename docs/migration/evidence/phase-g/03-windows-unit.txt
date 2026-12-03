@@ -1,0 +1,22 @@
+COMMAND: go test -count=1 ./...
+CWD: /c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-03T12:50:02Z
+GIT_SHA: 202e82d75ee90e6220f4e7da368e222fa166fb79 (dirty)
+GO_VERSION: go version go1.27.3 windows/amd64
+UNAME: MINGW64_NT-10.0-26300 DESKTOP-F2ITPS7 3.6.10-5a1665c8.x86_64 2026-09-28 10:40 UTC x86_64 Msys
+=== OUTPUT ===
+ok  	github.com/amiraq1/nabd-browse	1.587s
+ok  	github.com/amiraq1/nabd-browse/cmd/nbrowse	4.921s
+ok  	github.com/amiraq1/nabd-browse/internal/agent	0.431s
+ok  	github.com/amiraq1/nabd-browse/internal/audit	6.176s
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	3.788s
+ok  	github.com/amiraq1/nabd-browse/internal/egress	4.793s
+ok  	github.com/amiraq1/nabd-browse/internal/engine	2.220s
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	4.157s
+ok  	github.com/amiraq1/nabd-browse/internal/safety	2.034s
+ok  	github.com/amiraq1/nabd-browse/internal/session	5.144s
+ok  	github.com/amiraq1/nabd-browse/mcp	2.211s
+ok  	github.com/amiraq1/nabd-browse/test	4.478s
+
+=== END ===
+EXIT_CODE=0
