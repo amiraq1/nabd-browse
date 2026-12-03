@@ -228,11 +228,13 @@ func mapCDPError(err error, engineName, method string) error {
 	return err
 }
 
-// Capability is one probed engine feature.
+// Capability is one probed engine feature. EffectVerified is true only when the
+// probe observed the feature's effect, not merely a successful reply.
 type Capability struct {
-	Method    string `json:"method"`
-	Supported bool   `json:"supported"`
-	Detail    string `json:"detail,omitempty"`
+	Method         string `json:"method"`
+	Supported      bool   `json:"supported"`
+	EffectVerified bool   `json:"effect_verified"`
+	Detail         string `json:"detail,omitempty"`
 }
 
 // Capabilities is the cached result of probing an engine build.
@@ -286,6 +288,19 @@ var probeMethods = []string{
 	"Fetch.enable",
 	"Network.enable",
 	"Page.captureScreenshot",
+}
+
+// probeEventCapabilities are CDP events whose support is decided by observing an
+// emission, never by an acknowledgement (asserted by the real-binary effect
+// test). They stay in the table so an unknown one cannot be read as support.
+var probeEventCapabilities = []string{
+	"Network.webSocketCreated",
+}
+
+// probeSideEffectingMethods are capability names that must not be probed live:
+// calling them would change or end the session. Their support comes only from a
+// pinned table for the exact build.
+var probeSideEffectingMethods = []string{
 	"Browser.close",
 }
 
@@ -305,13 +320,38 @@ func Probe(ctx context.Context, conn probeConn, engineName, product, sessionID s
 	caps := Capabilities{Engine: engineName, Product: product, ProbedAt: time.Now().UTC().Format(time.RFC3339)}
 	for _, m := range probeMethods {
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-		err := conn.Call(cctx, sessionID, m, probeParams(m), nil)
+		var res any
+		if m == "DOM.getAttributes" {
+			res = &struct {
+				Attributes []string `json:"attributes"`
+			}{}
+		}
+		err := conn.Call(cctx, sessionID, m, probeParams(m), res)
 		cancel()
-		item := Capability{Method: m, Supported: err == nil}
+		item := Capability{Method: m, Supported: err == nil, EffectVerified: err == nil}
 		if err != nil {
 			item.Detail = err.Error()
 		}
+		// A successful reply with an empty payload is an acknowledgement, not an
+		// effect: an engine that swallows the method must not look supported.
+		if m == "DOM.getAttributes" {
+			if attrs, ok := res.(*struct {
+				Attributes []string `json:"attributes"`
+			}); ok {
+				if err == nil && len(attrs.Attributes) == 0 {
+					item.Supported = false
+					item.EffectVerified = false
+					item.Detail = "ack without observable effect"
+				}
+			}
+		}
 		caps.Items = append(caps.Items, item)
+	}
+	for _, m := range probeEventCapabilities {
+		caps.Items = append(caps.Items, Capability{Method: m, Supported: false, Detail: "event support requires an observed emission"})
+	}
+	for _, m := range probeSideEffectingMethods {
+		caps.Items = append(caps.Items, Capability{Method: m, Supported: false, Detail: "not probed live: side-effecting; support comes from a pinned table"})
 	}
 	if cache {
 		probeMu.Lock()

@@ -1,0 +1,27 @@
+{
+  "provenance": {
+    "version": "1.0.6",
+    "sha256": "a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467",
+    "captured": "2026-12-03",
+    "command": "NABD_LIGHTPANDA=<1.0.6 x86_64-linux> go test ./internal/cdp -run TestLightpandaCapabilityGolden -count=1",
+    "raw_transcripts": "docs/migration/evidence/CDP/01-01-effect-table.txt"
+  },
+  "page_websocket_available": true,
+  "items": [
+    {
+      "method": "DOM.getAttributes",
+      "supported": false,
+      "detail": "-32601 method not found"
+    },
+    {
+      "method": "Browser.close",
+      "supported": false,
+      "detail": "-32601 method not found"
+    },
+    {
+      "method": "Network.webSocketCreated",
+      "supported": false,
+      "detail": "event not emitted for a page WebSocket"
+    }
+  ]
+}
