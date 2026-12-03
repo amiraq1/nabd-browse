@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/amiraq1/nabd-browse/internal/engine"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 	"github.com/amiraq1/nabd-browse/internal/session"
 )
@@ -91,10 +92,30 @@ type browserClient interface {
 type cdpClient struct {
 	conn safety.CDPConn
 	page session.Page
+	caps engine.Capabilities
 }
 
 func newCDPClient(sess *session.Session) browserClient {
-	return &cdpClient{conn: sess.CDP(), page: sess.InitialPage()}
+	return &cdpClient{
+		conn: sess.CDP(),
+		page: sess.InitialPage(),
+		caps: sess.Capabilities(),
+	}
+}
+
+func (c *cdpClient) wrapCapabilityErr(method string, err error) error {
+	if err == nil {
+		return nil
+	}
+	eng := c.caps.Engine
+	if eng == "" {
+		eng = engine.DefaultKind
+	}
+	norm := engine.NormalizeCDPError(eng, method, err)
+	if errors.Is(norm, engine.ErrUnsupported) {
+		return engine.ToSafetyError(norm)
+	}
+	return err
 }
 
 func (c *cdpClient) Navigate(ctx context.Context, rawURL string) error {
@@ -110,13 +131,29 @@ func (c *cdpClient) PageInfo(ctx context.Context, sessionID string) (string, str
 		} `json:"entries"`
 	}
 	if err := c.conn.Call(ctx, sessionID, "Page.getNavigationHistory", nil, &hist); err != nil {
-		return "", "", err
+		return "", "", c.wrapCapabilityErr("Page.getNavigationHistory", err)
 	}
+	pageURL, title := "", ""
 	if hist.CurrentIndex >= 0 && hist.CurrentIndex < len(hist.Entries) {
 		e := hist.Entries[hist.CurrentIndex]
-		return e.URL, e.Title, nil
+		pageURL, title = e.URL, e.Title
 	}
-	return "", "", nil
+	// Lightpanda 1.0.6 omits document titles from Page.getNavigationHistory; read
+	// document.title via Runtime.evaluate only when capability probe indicates this gap.
+	if title == "" && c.caps.Engine != "" && !c.caps.HasNavigationTitle && pageURL != "" && pageURL != "about:blank" {
+		var evalOut struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		}
+		if err := c.conn.Call(ctx, sessionID, "Runtime.evaluate", map[string]any{
+			"expression":    `typeof document !== "undefined" ? String(document.title || "") : ""`,
+			"returnByValue": true,
+		}, &evalOut); err == nil {
+			title = evalOut.Result.Value
+		}
+	}
+	return pageURL, title, nil
 }
 
 func (c *cdpClient) FullAXTree(ctx context.Context, sessionID string) ([]rawAXNode, error) {
@@ -125,7 +162,7 @@ func (c *cdpClient) FullAXTree(ctx context.Context, sessionID string) ([]rawAXNo
 		Nodes []rawAXNode `json:"nodes"`
 	}
 	if err := c.conn.Call(ctx, sessionID, "Accessibility.getFullAXTree", nil, &res); err != nil {
-		return nil, err
+		return nil, c.wrapCapabilityErr("Accessibility.getFullAXTree", err)
 	}
 	return res.Nodes, nil
 }
@@ -184,7 +221,11 @@ func (c *cdpClient) withResolvedObject(ctx context.Context, sessionID string, ba
 // between verification and event delivery.
 func (c *cdpClient) ensureInteractable(ctx context.Context, sessionID string, backendNodeID int64, fn func(objectID string, x, y float64) error) error {
 	if err := c.conn.Call(ctx, sessionID, "DOM.scrollIntoViewIfNeeded", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
-		return notInteractableErr("element could not be scrolled into view")
+		wrapped := c.wrapCapabilityErr("DOM.scrollIntoViewIfNeeded", err)
+		if errors.Is(wrapped, err) {
+			return notInteractableErr("element could not be scrolled into view")
+		}
+		return wrapped
 	}
 	var quads struct {
 		Quads [][]float64 `json:"quads"`
@@ -439,6 +480,10 @@ func (c *cdpClient) SelectOption(ctx context.Context, sessionID string, backendN
 func (c *cdpClient) PressKey(ctx context.Context, sessionID string, backendNodeID int64, key string) error {
 	if backendNodeID > 0 {
 		if err := c.conn.Call(ctx, sessionID, "DOM.focus", map[string]any{"backendNodeId": backendNodeID}, nil); err != nil {
+			wrapped := c.wrapCapabilityErr("DOM.focus", err)
+			if !errors.Is(wrapped, err) {
+				return wrapped
+			}
 			return notInteractableErr("element could not be focused")
 		}
 	}
@@ -491,11 +536,19 @@ func (c *cdpClient) Scroll(ctx context.Context, sessionID string, backendNodeID 
 }
 
 func (c *cdpClient) Screenshot(ctx context.Context, sessionID string) ([]byte, error) {
+	if c.caps.Engine != "" && !c.caps.HasScreenshot {
+		return nil, engine.ToSafetyError(&engine.UnsupportedError{
+			Engine:      c.caps.Engine,
+			Method:      "Page.captureScreenshot",
+			Detail:      "screenshots are unsupported by active engine",
+			Remediation: "select chromium or omit browser_screenshot",
+		})
+	}
 	var res struct {
 		Data string `json:"data"`
 	}
 	if err := c.conn.Call(ctx, sessionID, "Page.captureScreenshot", map[string]any{"format": "png"}, &res); err != nil {
-		return nil, err
+		return nil, c.wrapCapabilityErr("Page.captureScreenshot", err)
 	}
 	return base64.StdEncoding.DecodeString(res.Data)
 }

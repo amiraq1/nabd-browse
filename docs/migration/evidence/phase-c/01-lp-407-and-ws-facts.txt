@@ -1,0 +1,20 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/run_lp_probe_facts.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:37:11Z
+GIT_SHA: 13de7304841f5e3a84951a0f184784a85edb6a5c (clean)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+FACT 1: unix-socket WS GET / succeeded!
+FACT 2: 2nd WS dial with --cdp-max-connections=1 err=status 503
+panic: interface conversion: interface {} is nil, not map[string]interface {}
+
+goroutine 1 [running]:
+main.run()
+	/mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/lp_probe_facts.go:302 +0x1677
+main.main()
+	/mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/lp_probe_facts.go:25 +0x13
+exit status 2
+
+=== END ===
+EXIT_CODE=1

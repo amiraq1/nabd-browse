@@ -107,11 +107,13 @@
 │   Approval Gate · Domain/Network Policy · SSRF Proxy ·       │
 │   Audit Log      (تعترض كل استدعاء بين 3 و2)                 │
 ├──────────────────────────────────────────────────────────────┤
-│ LAYER 2 — DRIVER (Go)  internal/cdp · internal/session       │
-│   CDP Client خلف cdp.Driver · Session Manager · Network      │
-│   Policy (Warm Pool: المرحلة 2)                              │
+│ LAYER 2 — DRIVER (Go)  internal/cdp · internal/session ·     │
+│                        internal/engine                       │
+│   Engine Interface (Chromium / Lightpanda) · CDP Transport   │
+│   (pipe / ws-unix / ws-tcp) · Session Manager · netns        │
 ├──────────────────────────────────────────────────────────────┤
-│ LAYER 1 — ENGINE       chrome-headless-shell (ثنائي خارجي)   │
+│ LAYER 1 — ENGINE       chrome-headless-shell (الافتراضي)     │
+│                        أو Lightpanda v1.0.6 (اختياري صريح)  │
 └──────────────────────────────────────────────────────────────┘
 ```
 
@@ -134,7 +136,7 @@
 
 | المجال | القرار | البديل المرفوض | السبب |
 |---|---|---|---|
-| المحرك | `chrome-headless-shell` مثبّت النسخة بتجزئة SHA-256 | بناء محرك؛ `chromium` كامل | أصغر سطح، إصدار قابل للتكرار |
+| المحرك | `chrome-headless-shell` مثبّت النسخة بتجزئة SHA-256 افتراضياً، و`lightpanda` (`1.0.6`, `serve`) كمحرك اختياري صريح خلف `internal/engine` (`NABD_BROWSER_ENGINE`) | استبدال الافتراضي قسراً قبل دعم الملفات الدائمة والمنصات | يحافظ على توافق `persistent` والمنصات، مع إتاحة خفة Lightpanda في الجلسات المؤقتة على `linux/amd64` |
 | مكتبة CDP | `chromedp` خلف `cdp.Driver`؛ تقييم `go-rod` خلف الواجهة نفسها | استدعاء مباشر من الوكيل | عزل التبديل (§4.2) |
 | نقل CDP | `--remote-debugging-pipe` على Linux/macOS/Termux؛ `127.0.0.1:0` معزول على Windows | منفذ TCP دائماً | منع اتصال عمليات محلية أخرى بـ CDP |
 | صيغة اللقطة | JSON بمخطط ثابت؛ نص مضغوط للبشر في CLI فقط | نص حر للوكيل | قابلية التحقق ومنع التفسير كبنية |
@@ -571,7 +573,8 @@
 ### 9.3 مصفوفة المنصات وحدود التنفيذ الفعلي
 | المنصة | الحالة | المحرك والنقل | ما يعمل وما لا يعمل حالياً |
 |---|---|---|---|
-| Linux (x86_64/ARM64) | **مدعومة رسمياً، الدرجة الأولى** | `chrome-headless-shell` عبر `--remote-debugging-pipe` + `netns` | CLI + daemon (`agent.sock`/`admin.sock`) + `/dev/tty` + Go API + MCP `stdio` + اختبارات E2E الحية |
+| Linux (`x86_64`) | **مدعومة رسمياً، الدرجة الأولى** | `chrome-headless-shell` (`--remote-debugging-pipe`) **أو** `lightpanda` `1.0.6` (`--unix-socket` للجلسات المؤقتة) + `netns` | CLI + daemon (`agent.sock`/`admin.sock`) + `/dev/tty` + Go API + MCP `stdio` + اختبارات E2E/Parity/Security الحية؛ الملف الشخصي الدائم محصور بـ Chromium (`UNSUPPORTED_ENGINE_CAPABILITY` على Lightpanda) |
+| Linux (`ARM64`) | غير مختبر في بيئة التطوير (`BLOCKED`) | `chrome-headless-shell` / `lightpanda` `arm64` غير متاحين محلياً | يتطلب تشغيل حزمة الاختبارات كاملة على مضيف `arm64` فعلي قبل الاعتماد |
 | macOS | تجريبية غير محققة بـ CI | يتطلب `pipe` في `internal/cdp` | لا `netns` على macOS؛ يفشل بدء الإنتاج بـ `EGRESS_UNENFORCED` |
 | Windows | **دعم جزئي للواجهات والمكتبة فقط** | لا يدعم `cdp.Launch` (`ErrUnsupportedPlatform`؛ لا رجوع لمنفذ TCP حالياً) | يعمل محلياً: واجهة Go API (مع `WithFakeBackend` والتدقيق)، بروتوكول `nbrowse mcp` عبر `stdio`، و`audit verify`/`doctor`/`skill`، وفحص `GOOS=windows go vet`. **لا يعمل على Windows:** CLI daemon/IPC، أو `/dev/tty` (`approve`/`reject`/`resolve-unknown`), أو عزل `netns`، أو إطلاق المحرك الحقيقي. |
 | Termux / ARM64 | **تجريبية (بلا `netns`)** | `chromium` من `x11-repo` بوضع `--headless=new --no-sandbox` | بلا فرض نواة لـ egress (`EGRESS_UNENFORCED`)؛ يستخدم التطوير المحلي `-tags nbrowse_dev_bypass` + `DevBypassEgress` فقط، ولا يُعدّ بيئة إنتاج. |
@@ -627,7 +630,8 @@ nabd-browse/
 ├── browse.go               # واجهة Go العامة (Layer 4)
 ├── cmd/nbrowse/            # نقطة دخول CLI وdaemon (Unix)
 ├── internal/
-│   ├── cdp/                # نقل CDP المخصص عبر pipe + إطلاق المحرك
+│   ├── cdp/                # نقل CDP المخصص (pipe + RFC 6455 WS) وإطلاق المحرك
+│   ├── engine/             # تجريد المحركات (Engine/Process/Registry)، محوّل Lightpanda، فحص القدرات
 │   ├── egress/             # فحص الكناري وnetns Linux وبوابة nbrowse_dev_bypass
 │   ├── proxy/              # بروكسي Go المحلي وسياسة SSRF
 │   ├── audit/              # سجل التدقيق الموقع بسلسلة HMAC-SHA256
@@ -674,6 +678,7 @@ nabd-browse/
 | D10 | فعل أحادي بنتيجة مؤكدة أو `UNKNOWN_OUTCOME` دون إعادة محاولة تلقائية في أي طبقة (قراءة أو كتابة)؛ `fill` حتمي | «أفعال ذرية»؛ إعادة محاولة القراءة؛ كتابة بإيقاع بشري | الذرية غير قابلة للضمان عبر CDP؛ الحتمية تسهّل الاختبار | 2026-11-29 |
 | D11 | سجل تدقيق بسلسلة HMAC-SHA256 (`k_chain`) ونقطة تحقق خارج السجل، بلا قيم `fill`، وبصمة قيمة بمفتاح HMAC مستقل (`k_value`)، وفصل المراجعة عن إعادة التشغيل | سجل بلا ربط؛ تسجيل القيم؛ تجزئة عادية للقيم؛ مفتاح واحد | كشف التلاعب العرضي ومنع عكس القيم القصيرة | 2026-11-29 |
 | D12 | الأداء فرضيات تُقاس (`p50`/`p95`، وذاكرة المتصفح الكلية) ولا بوابة رقمية قبل القياس؛ حد `51200` بايت تقني فقط؛ صمت طفرات DOM بدل «شبكة هادئة» | أرقام مجمدة مقدماً | P7: القياس قبل الوعد | 2026-11-29 |
+| D13 | اعتماد **CONDITIONAL GO** لهجرة Lightpanda (`1.0.6`): إتاحة `lightpanda` كمحرك إنتاجي اختياري (`NABD_BROWSER_ENGINE=lightpanda`) على `linux/amd64` للجلسات المؤقتة (`ephemeral`) خلف `internal/engine` وعزل `netns` كامل (مع إصلاح فشل الإغلاق عند موت البروكسي `status=0` وتكافؤ عربي/`windows-1256`/MCP كامل)، وإبقاء `DefaultKind = KindChromium` حتى دعم `--user-data-dir` (بوابة G3) واكتمال تحقق `arm64`/المنصات (بوابة G5) | قلب الافتراضي إلى Lightpanda رغم فشل `ProfilePersistent` وعدم توفر `arm64`/Termux | التزام صارم ببوابات القبول وقابلية التراجع الآمن بلا كسر العقود القائمة؛ انظر `docs/migration/lightpanda-report.md` | 2026-12-03 |
 
 ---
-*نهاية الوثيقة v0.2.*
+*نهاية الوثيقة المحدّثة.*

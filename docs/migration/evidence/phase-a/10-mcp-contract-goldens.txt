@@ -1,0 +1,887 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_a_mcp_goldens.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:07:18Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== RUN   TestMCPContractGoldens
+--- PASS: TestMCPContractGoldens (0.02s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/mcp	0.030s
+=== RUN   TestMCPContractGoldens
+    golden_test.go:263: MCP contract golden testdata/contract_shapes.golden.json mismatch!
+        --- got ---
+        {
+          "errors": {
+            "rpc_bad_extract_fmt": {
+              "error": {
+                "code": -32602,
+                "message": "unsupported format \"html\" (expected text or markdown)"
+              },
+              "id": 25,
+              "jsonrpc": "2.0"
+            },
+            "rpc_bad_scroll_dir": {
+              "error": {
+                "code": -32602,
+                "message": "direction must be one of up, down, left, right"
+              },
+              "id": 26,
+              "jsonrpc": "2.0"
+            },
+            "rpc_both_val_secret": {
+              "error": {
+                "code": -32602,
+                "message": "exactly one of value or secret_ref must be provided"
+              },
+              "id": 24,
+              "jsonrpc": "2.0"
+            },
+            "rpc_forbidden_tool": {
+              "error": {
+                "code": -32601,
+                "message": "unknown tool \"browser_approve\""
+              },
+              "id": 21,
+              "jsonrpc": "2.0"
+            },
+            "rpc_invalid_ref": {
+              "error": {
+                "code": -32602,
+                "message": "ref must be \u003e= 1"
+              },
+              "id": 23,
+              "jsonrpc": "2.0"
+            },
+            "rpc_invalid_request": {
+              "error": {
+                "code": -32600,
+                "message": "invalid JSON-RPC 2.0 request"
+              },
+              "id": 20,
+              "jsonrpc": "2.0"
+            },
+            "rpc_parse_error": {
+              "error": {
+                "code": -32700,
+                "message": "parse error"
+              },
+              "id": null,
+              "jsonrpc": "2.0"
+            },
+            "rpc_unknown_param": {
+              "error": {
+                "code": -32602,
+                "message": "invalid arguments: json: unknown field \"approved\""
+              },
+              "id": 22,
+              "jsonrpc": "2.0"
+            },
+            "shape_fill_partial": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"NOT_INTERACTABLE\",\"message\":\"element is disabled\",\"reason\":\"NOT_INTERACTABLE\",\"retryable\":true,\"next_step\":\"take snapshot\"},\"partial_result\":{\"ok\":false,\"partial_failure\":true,\"generation\":1,\"settled\":false,\"results\":[{\"ref\":1,\"status\":\"filled\"},{\"ref\":2,\"status\":\"failed\",\"error\":\"NOT_INTERACTABLE\"}]}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "shape_internal_err": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal browser operation failed\",\"next_step\":\"inspect session state and retry only if safe\",\"retryable\":false}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "shape_not_interact": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"NOT_INTERACTABLE\",\"message\":\"element is obscured\",\"reason\":\"NOT_INTERACTABLE\",\"retryable\":true,\"next_step\":\"scroll or take a new snapshot\"}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "shape_ssrf_blocked": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"SSRF_BLOCKED\",\"message\":\"navigation blocked by proxy policy\",\"reason\":\"NAV_BLOCKED\",\"retryable\":false,\"next_step\":\"use a public destination; private, loopback, link-local and metadata addresses are blocked\"}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "shape_unknown_outcome": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"UNKNOWN_OUTCOME\",\"message\":\"click outcome unknown after dispatch\",\"reason\":\"UNKNOWN_OUTCOME\",\"retryable\":false,\"next_step\":\"inspect with snapshot\"}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "tool_approval_req": {
+              "id": 30,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"APPROVAL_REQUIRED\",\"details\":{\"approval_id\":\"\\u003cAPPROVAL_ID\\u003e\",\"expires_at\":\"2026-12-02T17:09:32Z\",\"summary\":{\"action\":\"click\",\"expires_at\":\"\\u003cEXPIRES_AT\\u003e\",\"name\":\"Pay\",\"origin\":\"https://example.com/\",\"role\":\"button\"}},\"message\":\"action requires out-of-band human approval\",\"next_step\":\"obtain out-of-band human approval for approval_id and resubmit the identical request\",\"reason\":\"HUMAN_APPROVAL_REQUIRED\",\"retryable\":true}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_approval_stale": {
+              "id": 32,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"APPROVAL_STALE\",\"message\":\"approval has already been consumed or rejected\",\"reason\":\"APPROVAL_ALREADY_USED\",\"retryable\":true,\"next_step\":\"take a new snapshot and resubmit the action to request a fresh approval_id\"}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_inline_password": {
+              "id": 33,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"POLICY_DENIED\",\"message\":\"sensitive field requires secret_ref\",\"reason\":\"INLINE_SENSITIVE_VALUE_FORBIDDEN\",\"retryable\":false,\"next_step\":\"modify the request or change the operating mode via a human decision; policy cannot be bypassed\"}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_missing_secret": {
+              "id": 34,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"POLICY_DENIED\",\"message\":\"referenced secret is not configured in environment\",\"reason\":\"SECRET_REF_NOT_FOUND\",\"retryable\":false,\"next_step\":\"modify the request or change the operating mode via a human decision; policy cannot be bypassed\"}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_session_notfound": {
+              "id": 35,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"SESSION_DEAD\",\"message\":\"unknown or closed session_id\",\"reason\":\"SESSION_NOT_FOUND\",\"retryable\":false,\"next_step\":\"call browser_start to open a new session explicitly\",\"details\":{\"session_id\":\"s_missing\"}}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_stale_ref": {
+              "id": 29,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"STALE_REF\",\"message\":\"stale ref\",\"reason\":\"STALE_REF\",\"retryable\":true,\"next_step\":\"take snapshot\"}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            }
+          },
+          "outputs": {
+            "browser_click": {
+              "id": 10,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_close": {
+              "id": 19,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"session_id\":\"s_mcp_1\"}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_extract_markdown": {
+              "id": 9,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"generation\":1,\"untrusted_data\":true,\"format\":\"markdown\",\"markdown\":\"# MCP Test\",\"items\":null}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_extract_text": {
+              "id": 8,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"generation\":1,\"untrusted_data\":true,\"format\":\"text\",\"items\":null}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_fill_form": {
+              "id": 13,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true,\"results\":null}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_fill_secret_ref": {
+              "id": 12,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_fill_value": {
+              "id": 11,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_goto": {
+              "id": 5,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"generation\":1,\"untrusted_data\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_press": {
+              "id": 15,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_screenshot": {
+              "id": 18,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "data": "UE5H",
+                    "mimeType": "image/png",
+                    "type": "image"
+                  },
+                  {
+                    "text": "{\"mime_type\":\"image/png\",\"untrusted_data\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_scroll_page": {
+              "id": 16,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_scroll_ref": {
+              "id": 17,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_select": {
+              "id": 14,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_snapshot": {
+              "id": 6,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"schema_version\":1,\"session_id\":\"s_mcp_1\",\"target_id\":\"t_mcp_1\",\"snapshot_id\":\"snap_0001\",\"generation\":1,\"frame_id\":\"main\",\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"untrusted_data\":true,\"truncated\":false,\"omitted_count\":0,\"status_code\":null,\"nodes\":[{\"ref\":1,\"role\":\"textbox\",\"name\":\"Email\",\"depth\":0,\"frame_id\":\"main\"},{\"ref\":2,\"role\":\"textbox\",\"name\":\"Password\",\"redacted\":true,\"depth\":0,\"frame_id\":\"main\"},{\"ref\":3,\"role\":\"button\",\"name\":\"Pay\",\"depth\":0,\"frame_id\":\"main\"},{\"ref\":4,\"role\":\"heading\",\"name\":\"MCP Test\",\"depth\":0,\"frame_id\":\"main\"}]}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_snapshot_inter": {
+              "id": 7,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"schema_version\":1,\"session_id\":\"s_mcp_1\",\"target_id\":\"t_mcp_1\",\"snapshot_id\":\"snap_0002\",\"generation\":1,\"frame_id\":\"main\",\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"untrusted_data\":true,\"truncated\":false,\"omitted_count\":0,\"filtered_count\":1,\"status_code\":null,\"nodes\":[{\"ref\":1,\"role\":\"textbox\",\"name\":\"Email\",\"depth\":0,\"frame_id\":\"main\"},{\"ref\":2,\"role\":\"textbox\",\"name\":\"Password\",\"redacted\":true,\"depth\":0,\"frame_id\":\"main\"},{\"ref\":3,\"role\":\"button\",\"name\":\"Pay\",\"depth\":0,\"frame_id\":\"main\"}]}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_start": {
+              "id": 4,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"session_id\":\"s_mcp_1\",\"target_id\":\"t_mcp_1\",\"mode\":\"interactive-approval\",\"profile\":\"ephemeral\"}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "initialize": {
+              "id": 2,
+              "jsonrpc": "2.0",
+              "result": {
+                "capabilities": {
+                  "tools": {
+                    "listChanged": false
+                  }
+                },
+                "protocolVersion": "2025-03-26",
+                "serverInfo": {
+                  "name": "nbrowse",
+                  "version": "0.1.0"
+                }
+              }
+            },
+            "ping": {
+              "id": 3,
+              "jsonrpc": "2.0",
+              "result": {}
+            }
+          }
+        }
+        
+        --- want ---
+        {
+          "errors": {
+            "rpc_bad_extract_fmt": {
+              "error": {
+                "code": -32602,
+                "message": "unsupported format \"html\" (expected text or markdown)"
+              },
+              "id": 25,
+              "jsonrpc": "2.0"
+            },
+            "rpc_bad_scroll_dir": {
+              "error": {
+                "code": -32602,
+                "message": "direction must be one of up, down, left, right"
+              },
+              "id": 26,
+              "jsonrpc": "2.0"
+            },
+            "rpc_both_val_secret": {
+              "error": {
+                "code": -32602,
+                "message": "exactly one of value or secret_ref must be provided"
+              },
+              "id": 24,
+              "jsonrpc": "2.0"
+            },
+            "rpc_forbidden_tool": {
+              "error": {
+                "code": -32601,
+                "message": "unknown tool \"browser_approve\""
+              },
+              "id": 21,
+              "jsonrpc": "2.0"
+            },
+            "rpc_invalid_ref": {
+              "error": {
+                "code": -32602,
+                "message": "ref must be \u003e= 1"
+              },
+              "id": 23,
+              "jsonrpc": "2.0"
+            },
+            "rpc_invalid_request": {
+              "error": {
+                "code": -32600,
+                "message": "invalid JSON-RPC 2.0 request"
+              },
+              "id": 20,
+              "jsonrpc": "2.0"
+            },
+            "rpc_parse_error": {
+              "error": {
+                "code": -32700,
+                "message": "parse error"
+              },
+              "id": null,
+              "jsonrpc": "2.0"
+            },
+            "rpc_unknown_param": {
+              "error": {
+                "code": -32602,
+                "message": "invalid arguments: json: unknown field \"approved\""
+              },
+              "id": 22,
+              "jsonrpc": "2.0"
+            },
+            "shape_fill_partial": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"NOT_INTERACTABLE\",\"message\":\"element is disabled\",\"reason\":\"NOT_INTERACTABLE\",\"retryable\":true,\"next_step\":\"take snapshot\"},\"partial_result\":{\"ok\":false,\"partial_failure\":true,\"generation\":1,\"settled\":false,\"results\":[{\"ref\":1,\"status\":\"filled\"},{\"ref\":2,\"status\":\"failed\",\"error\":\"NOT_INTERACTABLE\"}]}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "shape_internal_err": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"internal browser operation failed\",\"next_step\":\"inspect session state and retry only if safe\",\"retryable\":false}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "shape_not_interact": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"NOT_INTERACTABLE\",\"message\":\"element is obscured\",\"reason\":\"NOT_INTERACTABLE\",\"retryable\":true,\"next_step\":\"scroll or take a new snapshot\"}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "shape_ssrf_blocked": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"SSRF_BLOCKED\",\"message\":\"navigation blocked by proxy policy\",\"reason\":\"NAV_BLOCKED\",\"retryable\":false,\"next_step\":\"use a public destination; private, loopback, link-local and metadata addresses are blocked\"}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "shape_unknown_outcome": {
+              "content": [
+                {
+                  "text": "{\"error\":{\"code\":\"UNKNOWN_OUTCOME\",\"message\":\"click outcome unknown after dispatch\",\"reason\":\"UNKNOWN_OUTCOME\",\"retryable\":false,\"next_step\":\"inspect with snapshot\"}}",
+                  "type": "text"
+                }
+              ],
+              "isError": true
+            },
+            "tool_approval_req": {
+              "id": 30,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"APPROVAL_REQUIRED\",\"details\":{\"approval_id\":\"\\u003cAPPROVAL_ID\\u003e\",\"expires_at\":\"2026-12-02T17:09:29Z\",\"summary\":{\"action\":\"click\",\"expires_at\":\"\\u003cEXPIRES_AT\\u003e\",\"name\":\"Pay\",\"origin\":\"https://example.com/\",\"role\":\"button\"}},\"message\":\"action requires out-of-band human approval\",\"next_step\":\"obtain out-of-band human approval for approval_id and resubmit the identical request\",\"reason\":\"HUMAN_APPROVAL_REQUIRED\",\"retryable\":true}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_approval_stale": {
+              "id": 32,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"APPROVAL_STALE\",\"message\":\"approval has already been consumed or rejected\",\"reason\":\"APPROVAL_ALREADY_USED\",\"retryable\":true,\"next_step\":\"take a new snapshot and resubmit the action to request a fresh approval_id\"}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_inline_password": {
+              "id": 33,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"POLICY_DENIED\",\"message\":\"sensitive field requires secret_ref\",\"reason\":\"INLINE_SENSITIVE_VALUE_FORBIDDEN\",\"retryable\":false,\"next_step\":\"modify the request or change the operating mode via a human decision; policy cannot be bypassed\"}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_missing_secret": {
+              "id": 34,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"POLICY_DENIED\",\"message\":\"referenced secret is not configured in environment\",\"reason\":\"SECRET_REF_NOT_FOUND\",\"retryable\":false,\"next_step\":\"modify the request or change the operating mode via a human decision; policy cannot be bypassed\"}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_session_notfound": {
+              "id": 35,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"SESSION_DEAD\",\"message\":\"unknown or closed session_id\",\"reason\":\"SESSION_NOT_FOUND\",\"retryable\":false,\"next_step\":\"call browser_start to open a new session explicitly\",\"details\":{\"session_id\":\"s_missing\"}}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            },
+            "tool_stale_ref": {
+              "id": 29,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"error\":{\"code\":\"STALE_REF\",\"message\":\"stale ref\",\"reason\":\"STALE_REF\",\"retryable\":true,\"next_step\":\"take snapshot\"}}",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            }
+          },
+          "outputs": {
+            "browser_click": {
+              "id": 10,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_close": {
+              "id": 19,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"session_id\":\"s_mcp_1\"}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_extract_markdown": {
+              "id": 9,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"generation\":1,\"untrusted_data\":true,\"format\":\"markdown\",\"markdown\":\"# MCP Test\",\"items\":null}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_extract_text": {
+              "id": 8,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"generation\":1,\"untrusted_data\":true,\"format\":\"text\",\"items\":null}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_fill_form": {
+              "id": 13,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true,\"results\":null}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_fill_secret_ref": {
+              "id": 12,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_fill_value": {
+              "id": 11,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_goto": {
+              "id": 5,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"generation\":1,\"untrusted_data\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_press": {
+              "id": 15,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_screenshot": {
+              "id": 18,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "data": "UE5H",
+                    "mimeType": "image/png",
+                    "type": "image"
+                  },
+                  {
+                    "text": "{\"mime_type\":\"image/png\",\"untrusted_data\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_scroll_page": {
+              "id": 16,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_scroll_ref": {
+              "id": 17,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_select": {
+              "id": 14,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"ok\":true,\"generation\":2,\"settled\":true}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_snapshot": {
+              "id": 6,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"schema_version\":1,\"session_id\":\"s_mcp_1\",\"target_id\":\"t_mcp_1\",\"snapshot_id\":\"snap_0001\",\"generation\":1,\"frame_id\":\"main\",\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"untrusted_data\":true,\"truncated\":false,\"omitted_count\":0,\"status_code\":null,\"nodes\":[{\"ref\":1,\"role\":\"textbox\",\"name\":\"Email\",\"depth\":0,\"frame_id\":\"main\"},{\"ref\":2,\"role\":\"textbox\",\"name\":\"Password\",\"redacted\":true,\"depth\":0,\"frame_id\":\"main\"},{\"ref\":3,\"role\":\"button\",\"name\":\"Pay\",\"depth\":0,\"frame_id\":\"main\"},{\"ref\":4,\"role\":\"heading\",\"name\":\"MCP Test\",\"depth\":0,\"frame_id\":\"main\"}]}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_snapshot_inter": {
+              "id": 7,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"schema_version\":1,\"session_id\":\"s_mcp_1\",\"target_id\":\"t_mcp_1\",\"snapshot_id\":\"snap_0002\",\"generation\":1,\"frame_id\":\"main\",\"url\":\"https://example.com/checkout\",\"title\":\"MCP Test\",\"untrusted_data\":true,\"truncated\":false,\"omitted_count\":0,\"filtered_count\":1,\"status_code\":null,\"nodes\":[{\"ref\":1,\"role\":\"textbox\",\"name\":\"Email\",\"depth\":0,\"frame_id\":\"main\"},{\"ref\":2,\"role\":\"textbox\",\"name\":\"Password\",\"redacted\":true,\"depth\":0,\"frame_id\":\"main\"},{\"ref\":3,\"role\":\"button\",\"name\":\"Pay\",\"depth\":0,\"frame_id\":\"main\"}]}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "browser_start": {
+              "id": 4,
+              "jsonrpc": "2.0",
+              "result": {
+                "content": [
+                  {
+                    "text": "{\"session_id\":\"s_mcp_1\",\"target_id\":\"t_mcp_1\",\"mode\":\"interactive-approval\",\"profile\":\"ephemeral\"}",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            "initialize": {
+              "id": 2,
+              "jsonrpc": "2.0",
+              "result": {
+                "capabilities": {
+                  "tools": {
+                    "listChanged": false
+                  }
+                },
+                "protocolVersion": "2025-03-26",
+                "serverInfo": {
+                  "name": "nbrowse",
+                  "version": "0.1.0"
+                }
+              }
+            },
+            "ping": {
+              "id": 3,
+              "jsonrpc": "2.0",
+              "result": {}
+            }
+          }
+        }
+--- FAIL: TestMCPContractGoldens (0.06s)
+=== RUN   TestMCPToolsListAcceptanceRules
+--- PASS: TestMCPToolsListAcceptanceRules (0.01s)
+=== RUN   TestMCPStdioPipeLifecycleApprovalAndStaleRef
+--- PASS: TestMCPStdioPipeLifecycleApprovalAndStaleRef (0.02s)
+=== RUN   TestMCPDoesNotImportCDPSessionOrChromedp
+--- PASS: TestMCPDoesNotImportCDPSessionOrChromedp (0.01s)
+=== RUN   TestF03AndF04MCPSecretValidationAuditCloseAndSanitizedErrors
+--- PASS: TestF03AndF04MCPSecretValidationAuditCloseAndSanitizedErrors (0.04s)
+=== RUN   TestPhase2MCPInteractiveSnapshotAndExtractMarkdown
+--- PASS: TestPhase2MCPInteractiveSnapshotAndExtractMarkdown (0.01s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/mcp	0.158s
+FAIL
+
+=== END ===
+EXIT_CODE=1

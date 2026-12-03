@@ -1,0 +1,20 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/run_mcp_live_baseline.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:12:13Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+initialize: ok (server=map[name:nbrowse version:0.1.0])
+tools/list: count=12
+browser_start: session_id=s_b637fd83a546a06bf010b1e53e7ed868 target_id=E89BD83933086B7FF2754C549D1FD7E0
+browser_goto: url=http://127.0.0.1:39887/form.html title=نموذج اختبار أساسي gen=2
+browser_snapshot: snapshot_id=snap_0001 nodes=18 untrusted_data=true
+refs found: user=7 note=10 city=13 btn=17
+browser_extract: markdown len=246
+browser_fill: ok=true
+FAIL: browser_fill_form failed (isErr=true err=<nil>): map[error:map[code:STALE_REF message:page generation changed since snapshot next_step:call snapshot to obtain fresh refs and resubmit reason:STALE_REF retryable:true]]
+exit status 1
+
+=== END ===
+EXIT_CODE=1

@@ -9,6 +9,7 @@ import (
 	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/cdp"
 	"github.com/amiraq1/nabd-browse/internal/egress"
+	"github.com/amiraq1/nabd-browse/internal/engine"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 	"github.com/amiraq1/nabd-browse/internal/session"
 )
@@ -34,11 +35,15 @@ type SessionConfig struct {
 	MemoryPollInterval time.Duration
 	CgroupMemoryPath   string
 
-	ExecPath        string
-	NoSandbox       bool
-	EnginePrefix    []string
-	ExtraArgs       []string
-	DevBypassEgress bool
+	ExecPath         string
+	Engine           string
+	LightpandaPath   string
+	ChromePath       string
+	EngineConfigPath string
+	NoSandbox        bool
+	EnginePrefix     []string
+	ExtraArgs        []string
+	DevBypassEgress  bool
 
 	ApprovalTTL      time.Duration
 	CustomPolicy     *safety.CustomPolicy
@@ -89,9 +94,13 @@ func OpenManaged(ctx context.Context, cfg SessionConfig) (*ManagedAgent, error) 
 			Prefix:    cfg.EnginePrefix,
 			ExtraArgs: cfg.ExtraArgs,
 		},
-		DevBypass:   cfg.DevBypassEgress,
-		AuditLogger: aud,
-		Now:         cfg.Now,
+		Engine:           cfg.Engine,
+		LightpandaPath:   cfg.LightpandaPath,
+		ChromePath:       cfg.ChromePath,
+		EngineConfigPath: cfg.EngineConfigPath,
+		DevBypass:        cfg.DevBypassEgress,
+		AuditLogger:      aud,
+		Now:              cfg.Now,
 	})
 	if err != nil {
 		return nil, err
@@ -145,6 +154,12 @@ func (m *ManagedAgent) ProfileDir() string { return m.sess.ProfileDir() }
 // EnginePid returns the OS PID of the browser engine, or 0 if unavailable.
 func (m *ManagedAgent) EnginePid() int { return m.sess.EnginePid() }
 
+// EngineSelection returns the startup engine selection diagnostic metadata.
+func (m *ManagedAgent) EngineSelection() engine.SelectionDiagnostic { return m.sess.EngineSelection() }
+
+// Capabilities returns the active engine capabilities detected at startup.
+func (m *ManagedAgent) Capabilities() engine.Capabilities { return m.sess.Capabilities() }
+
 // State returns the session lifecycle state.
 func (m *ManagedAgent) State() string { return string(m.sess.State()) }
 
@@ -159,35 +174,50 @@ func (m *ManagedAgent) Close() error { return m.sess.Close() }
 
 // DoctorOptions configures Doctor.
 type DoctorOptions struct {
-	ExecPath     string
-	NoSandbox    bool
-	EnginePrefix []string
-	ProbeTimeout time.Duration
-	SkipEgress   bool
+	ExecPath       string
+	Engine         string
+	LightpandaPath string
+	ChromePath     string
+	ConfigPath     string
+	NoSandbox      bool
+	EnginePrefix   []string
+	ProbeTimeout   time.Duration
+	SkipEgress     bool
 }
 
-// DoctorReport summarizes environment, engine, pipe transport, and OS egress
+// DoctorReport summarizes environment, engine, transport, and OS egress
 // readiness without launching a browsing session.
 type DoctorReport struct {
-	OS              string   `json:"os"`
-	Arch            string   `json:"arch"`
-	Termux          bool     `json:"termux"`
-	PipeSupported   bool     `json:"pipe_supported"`
-	SandboxDisabled bool     `json:"sandbox_disabled"`
-	EngineFound     bool     `json:"engine_found"`
-	EnginePath      string   `json:"engine_path,omitempty"`
-	EngineError     string   `json:"engine_error,omitempty"`
-	EgressChecked   bool     `json:"egress_checked"`
-	EgressEnforced  bool     `json:"egress_enforced"`
-	EgressTCPHits   int64    `json:"egress_tcp_hits,omitempty"`
-	EgressUDPHits   int64    `json:"egress_udp_hits,omitempty"`
-	EgressReason    string   `json:"egress_reason,omitempty"`
-	Warnings        []string `json:"warnings,omitempty"`
-	ProductionReady bool     `json:"production_ready"`
+	OS              string               `json:"os"`
+	Arch            string               `json:"arch"`
+	Termux          bool                 `json:"termux"`
+	Engine          string               `json:"engine,omitempty"`
+	Transport       string               `json:"transport,omitempty"`
+	PipeSupported   bool                 `json:"pipe_supported"`
+	SandboxDisabled bool                 `json:"sandbox_disabled"`
+	EngineFound     bool                 `json:"engine_found"`
+	EnginePath      string               `json:"engine_path,omitempty"`
+	EngineError     string               `json:"engine_error,omitempty"`
+	EgressChecked   bool                 `json:"egress_checked"`
+	EgressEnforced  bool                 `json:"egress_enforced"`
+	EgressTCPHits   int64                `json:"egress_tcp_hits,omitempty"`
+	EgressUDPHits   int64                `json:"egress_udp_hits,omitempty"`
+	EgressReason    string               `json:"egress_reason,omitempty"`
+	Capabilities    *engine.Capabilities `json:"capabilities,omitempty"`
+	Warnings        []string             `json:"warnings,omitempty"`
+	ProductionReady bool                 `json:"production_ready"`
 }
 
-// Doctor inspects the host environment, Chromium binary, CDP pipe support, and
-// OS-level egress confinement (design §8.5 item 0, §9.3, §10.4 R10).
+type doctorLPProber struct {
+	p engine.LightpandaCanaryProber
+}
+
+func (d doctorLPProber) Probe(ctx context.Context, t egress.Target) error {
+	return d.p.ProbeCanary(ctx, t.TCPAddr, t.UDPAddr)
+}
+
+// Doctor inspects the host environment, browser engine binary, CDP transport support,
+// and OS-level egress confinement (design §8.5 item 0, §9.3, §10.4 R10).
 func Doctor(ctx context.Context, opts DoctorOptions) DoctorReport {
 	if ctx == nil {
 		ctx = context.Background()
@@ -202,46 +232,77 @@ func Doctor(ctx context.Context, opts DoctorOptions) DoctorReport {
 		rep.Termux = true
 		rep.Warnings = append(rep.Warnings, "Termux detected: platform is experimental; Chromium sandbox is typically unavailable (--no-sandbox)")
 	}
-	if !rep.PipeSupported {
+
+	sel, selErr := engine.Select(ctx, engine.Config{
+		Engine:         opts.Engine,
+		LightpandaPath: opts.LightpandaPath,
+		ChromePath:     opts.ChromePath,
+		ExecPath:       opts.ExecPath,
+		ConfigPath:     opts.ConfigPath,
+	}, nil, engine.DefaultKind)
+	if sel != nil {
+		rep.Engine = string(sel.Diagnostic.SelectedEngine)
+		if sel.Diagnostic.FallbackUsed {
+			rep.Warnings = append(rep.Warnings, "engine fallback used: "+sel.Diagnostic.Reason)
+		}
+	} else {
+		rep.Engine = string(engine.DefaultKind)
+	}
+	if selErr != nil {
+		rep.EngineError = selErr.Error()
+		if opts.ExecPath != "" {
+			rep.EnginePath = opts.ExecPath
+		}
+	} else {
+		rep.EngineFound = true
+		rep.EnginePath = sel.BinaryPath
+		if sel.Engine.Name() == engine.KindLightpanda {
+			if runtime.GOOS != "windows" {
+				rep.Transport = "ws-unix"
+			} else {
+				rep.Transport = "ws-tcp"
+			}
+		} else {
+			rep.Transport = "pipe"
+		}
+	}
+
+	if rep.Engine == string(engine.KindChromium) && !rep.PipeSupported {
 		rep.Warnings = append(rep.Warnings, "Windows pipe CDP transport is unsupported in production builds and daemon /dev/tty approval is unavailable")
 	}
-	if opts.NoSandbox {
+	if rep.Engine == string(engine.KindChromium) && opts.NoSandbox {
 		rep.Warnings = append(rep.Warnings, "--no-sandbox reduces browser process isolation")
 	}
-
-	engPath := opts.ExecPath
-	if engPath == "" {
-		p, err := cdp.FindEngine()
-		if err != nil {
-			rep.EngineError = err.Error()
-		} else {
-			engPath = p
-		}
-	}
-	if engPath != "" {
-		if _, err := os.Stat(engPath); err != nil {
-			rep.EngineError = err.Error()
-		} else {
-			rep.EngineFound = true
-			rep.EnginePath = engPath
-		}
+	if rep.Engine == string(engine.KindLightpanda) {
+		rep.Warnings = append(rep.Warnings, "Lightpanda does not run Chromium's renderer sandbox; isolation relies on Linux netns + proxy + non-root OS confinement")
 	}
 
-	if rep.EngineFound && !opts.SkipEgress && rep.PipeSupported {
+	canProbe := rep.EngineFound && !opts.SkipEgress && (rep.Engine != string(engine.KindChromium) || rep.PipeSupported)
+	if canProbe {
 		rep.EgressChecked = true
 		probeTimeout := opts.ProbeTimeout
 		if probeTimeout <= 0 {
 			probeTimeout = 20 * time.Second
 		}
-		egRep, err := egress.Check(ctx, egress.Config{
-			Timeout: probeTimeout,
-			Prober: egress.ChromeProber{
+		var prober egress.Prober
+		if rep.Engine == string(engine.KindLightpanda) {
+			prefix := opts.EnginePrefix
+			if len(prefix) == 0 && runtime.GOOS == "linux" && egress.NetnsSupported() {
+				prefix = egress.NetnsPrefix("")
+			}
+			prober = doctorLPProber{p: engine.LightpandaCanaryProber{ExecPath: rep.EnginePath, Prefix: prefix}}
+		} else {
+			prober = egress.ChromeProber{
 				Options: cdp.Options{
 					ExecPath:  rep.EnginePath,
 					NoSandbox: opts.NoSandbox,
 					Prefix:    opts.EnginePrefix,
 				},
-			},
+			}
+		}
+		egRep, err := egress.Check(ctx, egress.Config{
+			Timeout: probeTimeout,
+			Prober:  prober,
 		})
 		rep.EgressEnforced = err == nil && egRep.Enforced
 		rep.EgressTCPHits = egRep.TCPHits
@@ -251,13 +312,17 @@ func Doctor(ctx context.Context, opts DoctorOptions) DoctorReport {
 			rep.EgressReason = err.Error()
 		}
 	} else if !opts.SkipEgress {
-		if !rep.PipeSupported {
+		if rep.Engine == string(engine.KindChromium) && !rep.PipeSupported {
 			rep.EgressReason = "pipe CDP transport unsupported on this OS"
 		} else if !rep.EngineFound {
 			rep.EgressReason = "engine not found"
 		}
 	}
 
-	rep.ProductionReady = rep.EngineFound && rep.PipeSupported && rep.EgressEnforced
+	if rep.Engine == string(engine.KindLightpanda) {
+		rep.ProductionReady = rep.EngineFound && rep.EgressEnforced
+	} else {
+		rep.ProductionReady = rep.EngineFound && rep.PipeSupported && rep.EgressEnforced
+	}
 	return rep
 }

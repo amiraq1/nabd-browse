@@ -1,0 +1,37 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_a_git.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T16:56:59Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+On branch feat/lightpanda-engine
+Changes to be committed:
+  (use "git restore --staged <file>..." to unstage)
+	new file:   scripts/evidence.sh
+
+Untracked files:
+  (use "git add <file>..." to include in what will be committed)
+	docs/migration/
+
+=== BRANCH ===
+feat/lightpanda-engine
+=== LOG ===
+4b37a84 spike(lightpanda): add stdlib-only CDP, proxy 407, and AX/DOM probe
+c8ae877 feat(phase2): interactive-only snapshots, markdown extract, shared interactability gate & F-13 (#1)
+f4ea495 feat(api): expose build-tag-gated DevBypassEgress option for dev/PRoot testing
+4599d03 fix(security): remediate v0.1.0-alpha audit findings F-01 through F-12
+cb25766 refactor(api): sanitize Options surface with public AuditDir and zero internal types
+b5e5cb6 fix(agent): propagate proxy SSRF block as SSRF_BLOCKED on plain HTTP goto
+3817637 test(e2e): use 0700 state directory for audit checkpoint on Linux
+74502f0 feat(egress): add Linux netns Unix-socket proxy bridge and live chrome-headless-shell E2E CI
+99749e7 test(cli): use 0700 state directory for audit verify test on Linux
+8e9d984 feat(mvp): add Go API, stdio MCP server, nbrowse CLI/daemon, SKILL.md, and CI checks
+112185a feat(agent): add JSON AX snapshot engine, sticky redaction, ref registry, actions, and unknown-outcome guard
+24db885 feat(session): add session lifecycle, fail-closed egress gate, proxy/fetch wiring, and PSS/idle monitoring
+f306a82 feat(safety): add risk classifier, approval gate, fetch guard, and Linux CI
+cdb05a8 fix: stabilize egress UDP probe target before evaluate
+782105d fix: harden proxy auth, cdp cleanup, audit permissions, and egress prober
+
+=== END ===
+EXIT_CODE=0

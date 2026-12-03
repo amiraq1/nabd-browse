@@ -1,0 +1,26 @@
+COMMAND: env NABD_LIGHTPANDA=/mnt/c/Users/Aledari/nabd-browse/.nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux go test -v -race -count=1 ./test -run TestLiveLightpanda
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T18:52:59Z
+GIT_SHA: 7de8b551ce58e66de5f4cc781fd49c3964ae91dc (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== RUN   TestLiveLightpandaE2E
+=== RUN   TestLiveLightpandaE2E/ArabicRTLTitleAndBidi
+=== RUN   TestLiveLightpandaE2E/FormFillSelectScrollFragmentAndPassword
+=== RUN   TestLiveLightpandaE2E/SensitiveApprovalAndSubsequentNavCorrelation
+=== RUN   TestLiveLightpandaE2E/SSRFAndRedirectsBlocked
+=== RUN   TestLiveLightpandaE2E/HugePageInteractiveMarkdownAndObscuredSelect
+--- PASS: TestLiveLightpandaE2E (13.33s)
+    --- PASS: TestLiveLightpandaE2E/ArabicRTLTitleAndBidi (1.07s)
+    --- PASS: TestLiveLightpandaE2E/FormFillSelectScrollFragmentAndPassword (3.31s)
+    --- PASS: TestLiveLightpandaE2E/SensitiveApprovalAndSubsequentNavCorrelation (0.92s)
+    --- PASS: TestLiveLightpandaE2E/SSRFAndRedirectsBlocked (0.88s)
+    --- PASS: TestLiveLightpandaE2E/HugePageInteractiveMarkdownAndObscuredSelect (2.43s)
+=== RUN   TestLiveLightpandaMCPSelectAndUnknownOutcome
+--- PASS: TestLiveLightpandaMCPSelectAndUnknownOutcome (8.22s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/test	22.615s
+
+=== END ===
+EXIT_CODE=0

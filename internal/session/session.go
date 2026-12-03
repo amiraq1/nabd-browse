@@ -19,55 +19,65 @@ import (
 	"github.com/amiraq1/nabd-browse/internal/audit"
 	"github.com/amiraq1/nabd-browse/internal/cdp"
 	"github.com/amiraq1/nabd-browse/internal/egress"
+	"github.com/amiraq1/nabd-browse/internal/engine"
 	"github.com/amiraq1/nabd-browse/internal/proxy"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
 
-type cdpPageAdapter struct {
-	p *cdp.Page
+type engineProcessAdapter struct {
+	proc engine.Process
 }
 
-func (a cdpPageAdapter) TargetID() string  { return a.p.TargetID }
-func (a cdpPageAdapter) SessionID() string { return a.p.SessionID }
-func (a cdpPageAdapter) Navigate(ctx context.Context, url string) error {
-	return a.p.Navigate(ctx, url)
+func (a engineProcessAdapter) Call(ctx context.Context, sessionID, method string, params, result any) error {
+	return a.proc.Call(ctx, sessionID, method, params, result)
 }
 
-type cdpBrowserAdapter struct {
-	b *cdp.Browser
+func (a engineProcessAdapter) Subscribe(method string) (<-chan cdp.Event, func()) {
+	return a.proc.Subscribe(method)
 }
 
-func (a cdpBrowserAdapter) Call(ctx context.Context, sessionID, method string, params, result any) error {
-	return a.b.Call(ctx, sessionID, method, params, result)
+func (a engineProcessAdapter) NewPage(ctx context.Context) (Page, error) {
+	return a.proc.NewPage(ctx)
 }
 
-func (a cdpBrowserAdapter) Subscribe(method string) (<-chan cdp.Event, func()) {
-	return a.b.Subscribe(method)
-}
-
-func (a cdpBrowserAdapter) NewPage(ctx context.Context) (Page, error) {
-	p, err := a.b.NewPage(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return cdpPageAdapter{p: p}, nil
-}
-
-func (a cdpBrowserAdapter) Pid() int                { return a.b.Pid() }
-func (a cdpBrowserAdapter) Exited() <-chan struct{} { return a.b.Exited() }
-func (a cdpBrowserAdapter) ExitError() error        { return a.b.ExitError() }
-func (a cdpBrowserAdapter) Close() error            { return a.b.Close() }
+func (a engineProcessAdapter) Pid() int                { return a.proc.Pid() }
+func (a engineProcessAdapter) Exited() <-chan struct{} { return a.proc.Done() }
+func (a engineProcessAdapter) ExitError() error        { return a.proc.Err() }
+func (a engineProcessAdapter) Close() error            { return a.proc.Stop(context.Background()) }
 
 func defaultLauncher(ctx context.Context, opts cdp.Options) (Engine, error) {
-	b, err := cdp.Launch(ctx, opts)
+	return launchViaEngine(ctx, engine.NewChromiumAdapter(), opts)
+}
+
+func launchViaEngine(ctx context.Context, eng engine.Engine, opts cdp.Options) (Engine, error) {
+	proc, err := eng.Launch(ctx, engine.LaunchOptions{
+		ExecPath:     opts.ExecPath,
+		UserDataDir:  opts.UserDataDir,
+		ProxyAddr:    opts.ProxyAddr,
+		ProbeNoProxy: opts.ProbeNoProxy,
+		NoSandbox:    opts.NoSandbox,
+		Headless:     opts.Headless,
+		Prefix:       opts.Prefix,
+		ExtraArgs:    opts.ExtraArgs,
+		CDPConnOpts:  opts.Conn,
+		StartTimeout: opts.StartTimeout,
+	})
 	if err != nil {
 		return nil, err
 	}
-	return cdpBrowserAdapter{b: b}, nil
+	return engineProcessAdapter{proc: proc}, nil
 }
 
 func defaultProxyStarter(cfg proxy.Config) (ProxyInstance, error) {
 	return proxy.New(cfg)
+}
+
+type lpProberAdapter struct {
+	prober engine.LightpandaCanaryProber
+}
+
+func (a lpProberAdapter) Probe(ctx context.Context, t egress.Target) error {
+	return a.prober.ProbeCanary(ctx, t.TCPAddr, t.UDPAddr)
 }
 
 type proxyBlockEntry struct {
@@ -143,8 +153,10 @@ type Session struct {
 	initialPage Page
 	proxy       ProxyInstance
 	blocks      *proxyBlockTracker
-	engine      Engine
-	guard       *safety.FetchGuard
+	engine       Engine
+	engineDiag   engine.SelectionDiagnostic
+	capabilities engine.Capabilities
+	guard        *safety.FetchGuard
 	audit       AuditLogger
 
 	idleTimeout             time.Duration
@@ -223,9 +235,81 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	if egressFn == nil {
 		egressFn = egress.Check
 	}
+	cdpOpts := opts.CDP
+	engineDiag := engine.SelectionDiagnostic{
+		RequestedEngine: engine.DefaultKind,
+		SelectedEngine:  engine.DefaultKind,
+		DefaultEngine:   engine.DefaultKind,
+		Source:          "default",
+	}
+	engCfg := engine.Config{
+		Engine:         opts.Engine,
+		LightpandaPath: opts.LightpandaPath,
+		ChromePath:     opts.ChromePath,
+		ExecPath:       opts.CDP.ExecPath,
+		ConfigPath:     opts.EngineConfigPath,
+	}
+	var selectedSel *engine.SelectionResult
+	if opts.Launcher == nil || opts.Engine != "" || opts.EngineConfigPath != "" {
+		resCfg, cfgErr := engine.ResolveConfig(engCfg, engine.DefaultKind)
+		if cfgErr != nil {
+			return nil, engine.ToSafetyError(cfgErr)
+		}
+		engineDiag.RequestedEngine = resCfg.Requested
+		engineDiag.Source = resCfg.EngineSource
+		if opts.Launcher == nil {
+			switch resCfg.Requested {
+			case engine.KindAuto, engine.KindLightpanda:
+				sel, selErr := engine.Select(ctx, engCfg, opts.EngineRegistry, engine.DefaultKind)
+				if selErr != nil {
+					return nil, engine.ToSafetyError(selErr)
+				}
+				selectedSel = sel
+			case engine.KindChromium:
+				if resCfg.ChromePath != "" {
+					cdpOpts.ExecPath = resCfg.ChromePath
+				}
+			}
+		}
+	}
+	if selectedSel != nil {
+		engineDiag = selectedSel.Diagnostic
+		engine.LogDiagnostic(engineDiag)
+		if opts.OnEngineSelect != nil {
+			opts.OnEngineSelect(engineDiag)
+		}
+		if selectedSel.BinaryPath != "" {
+			cdpOpts.ExecPath = selectedSel.BinaryPath
+		}
+	}
+	if profMode == ProfilePersistent && engineDiag.SelectedEngine == engine.KindLightpanda {
+		return nil, engine.ToSafetyError(&engine.UnsupportedError{
+			Engine:      engine.KindLightpanda,
+			Method:      "session.Open(profile=persistent)",
+			Detail:      "Lightpanda 1.0.6 does not support persistent --user-data-dir profiles",
+			Remediation: "use profile=ephemeral or select engine=chromium",
+		})
+	}
 	launcher := opts.Launcher
 	if launcher == nil {
-		launcher = defaultLauncher
+		launcher = func(ctx context.Context, launchCDP cdp.Options) (Engine, error) {
+			if selectedSel == nil {
+				sel, selErr := engine.Select(ctx, engCfg, opts.EngineRegistry, engine.DefaultKind)
+				if selErr != nil {
+					return nil, selErr
+				}
+				selectedSel = sel
+				engineDiag = sel.Diagnostic
+				engine.LogDiagnostic(engineDiag)
+				if opts.OnEngineSelect != nil {
+					opts.OnEngineSelect(engineDiag)
+				}
+				if sel.BinaryPath != "" {
+					launchCDP.ExecPath = sel.BinaryPath
+				}
+			}
+			return launchViaEngine(ctx, selectedSel.Engine, launchCDP)
+		}
 	}
 	proxyStarter := opts.StartProxy
 	if proxyStarter == nil {
@@ -247,8 +331,9 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 
 	// Step 3: Fail-closed egress check BEFORE starting proxy or browser.
 	useNetns := runtime.GOOS == "linux" &&
-		len(opts.CDP.Prefix) == 0 &&
+		len(cdpOpts.Prefix) == 0 &&
 		opts.Launcher == nil &&
+		opts.EngineRegistry == nil &&
 		opts.StartProxy == nil &&
 		egress.NetnsSupported()
 	var sockDir, sockPath, bridgeAddr string
@@ -269,11 +354,21 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 
 	prober := opts.EgressProber
 	if prober == nil {
-		probeCDP := opts.CDP
+		probeCDP := cdpOpts
 		if useNetns {
 			probeCDP.Prefix = egress.NetnsPrefix("")
 		}
-		prober = egress.ChromeProber{Options: probeCDP}
+		if engineDiag.SelectedEngine == engine.KindLightpanda {
+			prober = lpProberAdapter{
+				prober: engine.LightpandaCanaryProber{
+					ExecPath:  probeCDP.ExecPath,
+					Prefix:    probeCDP.Prefix,
+					ExtraArgs: probeCDP.ExtraArgs,
+				},
+			}
+		} else {
+			prober = egress.ChromeProber{Options: probeCDP}
+		}
 	}
 	rep, eErr := egressFn(ctx, egress.Config{
 		Prober:    prober,
@@ -371,7 +466,6 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	}
 
 	// Step 5: Launch engine with proxy address and isolated profile.
-	cdpOpts := opts.CDP
 	trustedProxy := px.Addr()
 	if useNetns {
 		cdpOpts.Prefix = egress.NetnsPrefix(sockPath)
@@ -384,13 +478,17 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	cdpOpts.ProbeNoProxy = false
 	eng, err = launcher(ctx, cdpOpts)
 	if err != nil {
-		return nil, fmt.Errorf("session: launch engine: %w", err)
+		return nil, engine.ToSafetyError(fmt.Errorf("session: launch engine: %w", err))
 	}
 
 	// Step 6: Enable FetchGuard on initial page BEFORE exposing the session.
 	page, err := eng.NewPage(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("session: create initial page: %w", err)
+	}
+	var caps engine.Capabilities
+	if pa, ok := eng.(engineProcessAdapter); ok {
+		caps = pa.proc.Capabilities()
 	}
 	s := &Session{
 		id:                      sid,
@@ -402,6 +500,8 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		proxy:                   px,
 		blocks:                  blockTracker,
 		engine:                  eng,
+		engineDiag:              engineDiag,
+		capabilities:            caps,
 		audit:                   opts.AuditLogger,
 		idleTimeout:             idleTimeout,
 		memoryLimitBytes:        memLimit,
@@ -418,13 +518,14 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		return s.isOriginApproved(pr.URL)
 	}
 	guard, err = safety.NewFetchGuard(eng, safety.FetchGuardConfig{
-		SessionID:               page.SessionID(),
-		Mode:                    parsedMode,
-		TrustedProxyAddr:        trustedProxy,
-		ProxyAuthUser:           "nabd",
-		ProxyAuthToken:          authToken,
-		AllowNonGetWithinWindow: windowFn,
-		AllowCrossOrigin:        windowFn,
+		SessionID:                 page.SessionID(),
+		Mode:                      parsedMode,
+		TrustedProxyAddr:          trustedProxy,
+		ProxyAuthUser:             "nabd",
+		ProxyAuthToken:            authToken,
+		AllowEmptyProxyAuthOrigin: engineDiag.SelectedEngine == engine.KindLightpanda,
+		AllowNonGetWithinWindow:   windowFn,
+		AllowCrossOrigin:          windowFn,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: init fetch guard: %w", err)
@@ -513,6 +614,12 @@ func (s *Session) EnginePid() int {
 	}
 	return s.engine.Pid()
 }
+
+// EngineSelection returns startup engine selection metadata and any fallback diagnostic.
+func (s *Session) EngineSelection() engine.SelectionDiagnostic { return s.engineDiag }
+
+// Capabilities returns the probed capability summary for the active engine.
+func (s *Session) Capabilities() engine.Capabilities { return s.capabilities }
 
 // CDP returns the underlying CDP connection for internal layers (not exposed
 // outside internal/).

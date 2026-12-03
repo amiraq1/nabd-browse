@@ -1,0 +1,53 @@
+COMMAND: bash /tmp/ph_02.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-03T12:54:44Z
+GIT_SHA: aa88efa375111c8d28930daccef988aa1fda5001 (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== RUN   TestLiveE2E
+=== RUN   TestLiveE2E/CanaryEgressIsolation
+=== RUN   TestLiveE2E/ArabicRTLAndBidiSanitization
+=== RUN   TestLiveE2E/FormFillAndPasswordRedaction
+=== RUN   TestLiveE2E/SensitiveActionApprovalGate
+=== RUN   TestLiveE2E/InjectionDefenseUntrustedData
+=== RUN   TestLiveE2E/BlockedDestinationsAndProductionSSRF
+=== RUN   TestLiveE2E/RedirectToPrivateBlocked
+=== RUN   TestLiveE2E/MetaRefreshToPrivateBlocked
+=== RUN   TestLiveE2E/HugePageTruncationInteractiveAndMarkdown
+    live_e2e_test.go:641: Goto /huge-page.html failed: UNKNOWN_OUTCOME (UNKNOWN_OUTCOME): navigation outcome unknown after dispatch
+=== RUN   TestLiveE2E/ObscuredAndDisabledNotInteractable
+    live_e2e_test.go:699: Goto /obscured-button.html failed: UNKNOWN_OUTCOME (UNKNOWN_OUTCOME): outcome of previous mutating action (goto) is unknown; mutating actions are locked
+--- FAIL: TestLiveE2E (17.94s)
+    --- PASS: TestLiveE2E/CanaryEgressIsolation (7.88s)
+    --- PASS: TestLiveE2E/ArabicRTLAndBidiSanitization (0.26s)
+    --- PASS: TestLiveE2E/FormFillAndPasswordRedaction (0.85s)
+    --- PASS: TestLiveE2E/SensitiveActionApprovalGate (0.10s)
+    --- PASS: TestLiveE2E/InjectionDefenseUntrustedData (0.10s)
+    --- PASS: TestLiveE2E/BlockedDestinationsAndProductionSSRF (0.13s)
+    --- PASS: TestLiveE2E/RedirectToPrivateBlocked (0.11s)
+    --- PASS: TestLiveE2E/MetaRefreshToPrivateBlocked (0.41s)
+    --- FAIL: TestLiveE2E/HugePageTruncationInteractiveAndMarkdown (1.11s)
+    --- FAIL: TestLiveE2E/ObscuredAndDisabledNotInteractable (0.00s)
+=== RUN   TestParityPublicGoAPI
+=== RUN   TestParityPublicGoAPI/chromium
+    parity_and_arabic_test.go:462: [chromium] Screenshot: bytes=21211 dimensions=800x600
+    parity_and_arabic_test.go:591: [chromium] Iframe AX observation: nodes=3 hasChildBtn=false hasIframeNode=true hasChildText=false
+--- PASS: TestParityPublicGoAPI (11.61s)
+    --- PASS: TestParityPublicGoAPI/chromium (11.60s)
+=== RUN   TestParityMCPContractsBothEngines
+=== RUN   TestParityMCPContractsBothEngines/chromium
+--- PASS: TestParityMCPContractsBothEngines (10.33s)
+    --- PASS: TestParityMCPContractsBothEngines/chromium (10.31s)
+=== RUN   TestParityArabicAndI18nMatrix
+=== RUN   TestParityArabicAndI18nMatrix/chromium
+    parity_and_arabic_test.go:1220: [chromium] windows-1256 decoding: exactMatch=true title="مرحبا بكم في مصر" validUTF8=true
+    parity_and_arabic_test.go:1255: [chromium] huge Arabic truncation: nodes=22 omitted=220 jsonBytes=3079 validUTF8=true
+--- PASS: TestParityArabicAndI18nMatrix (15.67s)
+    --- PASS: TestParityArabicAndI18nMatrix/chromium (15.65s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/test	55.577s
+FAIL
+
+=== END ===
+EXIT_CODE=1

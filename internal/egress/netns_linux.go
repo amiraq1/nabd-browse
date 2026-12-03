@@ -91,9 +91,16 @@ func parseNetnsArgs(args []string) (sockPath string, uid, gid int, childArgs []s
 	return sockPath, uid, gid, childArgs
 }
 
-func fdIsOpen(fd int) bool {
-	_, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
-	return errno == 0
+func isInheritedPipeFD(fd int) bool {
+	flags, _, errno := syscall.Syscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
+	if errno != 0 || (flags&syscall.FD_CLOEXEC) != 0 {
+		return false
+	}
+	var st syscall.Stat_t
+	if err := syscall.Fstat(fd, &st); err != nil {
+		return false
+	}
+	return (st.Mode & syscall.S_IFMT) == syscall.S_IFIFO
 }
 
 func bringUpLoopback() error {
@@ -130,7 +137,8 @@ func bringUpLoopback() error {
 
 func requestedProxyListenAddr(childArgs []string) (argIdx int, listenAddr string) {
 	argIdx = -1
-	for i, arg := range childArgs {
+	for i := 0; i < len(childArgs); i++ {
+		arg := childArgs[i]
 		if strings.HasPrefix(arg, "--proxy-server=") {
 			raw := strings.TrimPrefix(arg, "--proxy-server=")
 			if u, err := url.Parse(raw); err == nil && u.Host != "" {
@@ -140,8 +148,33 @@ func requestedProxyListenAddr(childArgs []string) (argIdx int, listenAddr string
 			}
 			return i, "127.0.0.1:0"
 		}
+		if arg == "--http-proxy" && i+1 < len(childArgs) {
+			raw := childArgs[i+1]
+			if u, err := url.Parse(raw); err == nil && u.Host != "" {
+				if _, port, err := net.SplitHostPort(u.Host); err == nil && port != "" && port != "0" {
+					return i + 1, u.Host
+				}
+			}
+			return i + 1, "127.0.0.1:0"
+		}
 	}
 	return -1, "127.0.0.1:0"
+}
+
+func rewriteProxyArgAt(childArgs []string, proxyIdx int, bridgeURL string) {
+	if proxyIdx < 0 || proxyIdx >= len(childArgs) {
+		return
+	}
+	if strings.HasPrefix(childArgs[proxyIdx], "--proxy-server=") {
+		want := "--proxy-server=" + bridgeURL
+		if childArgs[proxyIdx] != want {
+			childArgs[proxyIdx] = want
+		}
+		return
+	}
+	if childArgs[proxyIdx] != bridgeURL {
+		childArgs[proxyIdx] = bridgeURL
+	}
 }
 
 func forwardBridgeConn(tcpConn net.Conn, sockPath string) {
@@ -173,6 +206,9 @@ func forwardBridgeConn(tcpConn net.Conn, sockPath string) {
 }
 
 func runNetnsWrapper() {
+	// Capture inherited non-CLOEXEC CDP pipes BEFORE Go netpoll / net.Listen allocates low FDs (3/4).
+	hasInheritedPipes := isInheritedPipeFD(3) && isInheritedPipeFD(4)
+
 	sockPath, targetUID, targetGID, childArgs := parseNetnsArgs(os.Args[2:])
 	if len(childArgs) == 0 {
 		fmt.Fprintf(os.Stderr, "netns: missing child command after --\n")
@@ -204,9 +240,7 @@ func runNetnsWrapper() {
 			}
 		}()
 
-		if proxyIdx >= 0 && childArgs[proxyIdx] != fmt.Sprintf("--proxy-server=http://127.0.0.1:%d", bridgePort) {
-			childArgs[proxyIdx] = fmt.Sprintf("--proxy-server=http://127.0.0.1:%d", bridgePort)
-		}
+		rewriteProxyArgAt(childArgs, proxyIdx, fmt.Sprintf("http://127.0.0.1:%d", bridgePort))
 	}
 
 	cmd := exec.Command(childArgs[0], childArgs[1:]...)
@@ -232,9 +266,9 @@ func runNetnsWrapper() {
 	}
 	cmd.SysProcAttr = sysAttr
 
-	// Pass down CDP pipe file descriptors (fd 3 and fd 4) if present.
+	// Pass down CDP pipe file descriptors (fd 3 and fd 4) only when truly inherited as pipes.
 	var f3, f4 *os.File
-	if fdIsOpen(3) && fdIsOpen(4) {
+	if hasInheritedPipes {
 		f3 = os.NewFile(3, "cdp-in")
 		f4 = os.NewFile(4, "cdp-out")
 		cmd.ExtraFiles = []*os.File{f3, f4}

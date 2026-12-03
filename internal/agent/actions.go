@@ -447,7 +447,9 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 		a.stateMu.Lock()
 		a.lastSnapGen = 0
 		a.stateMu.Unlock()
-		if strings.Contains(err.Error(), "ERR_TUNNEL_CONNECTION_FAILED") || strings.Contains(err.Error(), "ERR_BLOCKED_BY_CLIENT") {
+		if strings.Contains(err.Error(), "ERR_TUNNEL_CONNECTION_FAILED") ||
+			strings.Contains(err.Error(), "ERR_BLOCKED_BY_CLIENT") ||
+			strings.Contains(err.Error(), "Received HTTP code 403") {
 			a.auditEntry(audit.Entry{
 				SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
 				Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
@@ -462,6 +464,10 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 				Decision: audit.DecisionDeny, ApprovalID: in.ApprovalID, Outcome: string(safety.ErrCodeSSRFBlocked),
 			})
 			return nil, safety.NewSSRFBlocked("NAV_BLOCKED", fmt.Sprintf("navigation blocked by proxy policy: %s", reason))
+		}
+		var se *safety.SafetyError
+		if errors.As(err, &se) {
+			return nil, se
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			a.auditEntry(audit.Entry{
@@ -957,6 +963,10 @@ func (a *Agent) Screenshot(ctx context.Context, in ScreenshotInput) (*Screenshot
 
 	png, err := a.client.Screenshot(ctx, a.sess.InitialPage().SessionID())
 	if err != nil {
+		var se *safety.SafetyError
+		if errors.As(err, &se) {
+			return nil, se
+		}
 		return nil, fmt.Errorf("agent: screenshot: %w", err)
 	}
 	a.auditEntry(audit.Entry{

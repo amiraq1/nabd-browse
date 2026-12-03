@@ -1,0 +1,16 @@
+COMMAND: env NABD_NEG_CTRL=S2_PROXY go test -v -count=1 ./internal/proxy -run TestSecurityProxyS2
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-03T12:18:49Z
+GIT_SHA: ad4a906584db54a1bbd820d0cfa2cbfd11a81ba6 (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== RUN   TestSecurityProxyS2SSRFAndDNSRebinding
+    security_s4_test.go:318: SSRF vector http://192.168.1.1/ status = 502, want 403 Forbidden
+--- FAIL: TestSecurityProxyS2SSRFAndDNSRebinding (10.03s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/internal/proxy	10.040s
+FAIL
+
+=== END ===
+EXIT_CODE=1

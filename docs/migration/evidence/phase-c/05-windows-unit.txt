@@ -1,0 +1,26 @@
+COMMAND: go test -count=1 ./...
+CWD: /c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:45:14Z
+GIT_SHA: 13de7304841f5e3a84951a0f184784a85edb6a5c (dirty)
+GO_VERSION: go version go1.27.3 windows/amd64
+UNAME: MINGW64_NT-10.0-26300 DESKTOP-F2ITPS7 3.6.10-5a1665c8.x86_64 2026-09-28 10:40 UTC x86_64 Msys
+=== OUTPUT ===
+ok  	github.com/amiraq1/nabd-browse	2.170s
+ok  	github.com/amiraq1/nabd-browse/cmd/nbrowse	21.440s
+ok  	github.com/amiraq1/nabd-browse/internal/agent	1.486s
+ok  	github.com/amiraq1/nabd-browse/internal/audit	20.517s
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	12.650s
+ok  	github.com/amiraq1/nabd-browse/internal/egress	13.640s
+--- FAIL: TestBuildLightpandaArgsStrictSecurityPolicy (0.00s)
+    lightpanda_test.go:134: expected ErrInvalidConfig for extra args [--user-data-dir=/tmp/x], got <nil>
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/internal/engine	12.669s
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	11.485s
+ok  	github.com/amiraq1/nabd-browse/internal/safety	9.425s
+ok  	github.com/amiraq1/nabd-browse/internal/session	14.848s
+ok  	github.com/amiraq1/nabd-browse/mcp	11.331s
+ok  	github.com/amiraq1/nabd-browse/test	20.532s
+FAIL
+
+=== END ===
+EXIT_CODE=1

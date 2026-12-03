@@ -1,0 +1,1671 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_a_lp_help.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:00:02Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== PROVENANCE ===
+source_url=https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-x86_64-linux
+published_digest=sha256:a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467
+a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467  .nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux
+-rwxrwxrwx 1 aledari aledari 76649800 Dec  2 19:59 .nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux
+.nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /lib64/ld-linux-x86-64.so.2, for GNU/Linux 3.2.0, stripped
+	linux-vdso.so.1 (0x0000763a01dfc000)
+	libm.so.6 => /lib/x86_64-linux-gnu/libm.so.6 (0x0000763a01d05000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x0000763a01a00000)
+	/lib64/ld-linux-x86-64.so.2 (0x0000763a01dfe000)
+=== version ===
+1.0.6
+=== --help ===
+usage: lightpanda-x86_64-linux <command> [arguments]
+
+The commands are:
+  agent       starts an interactive AI agent that can browse the web
+  completion  prints a shell completion script (bash, fish, zsh)
+  fetch       fetches the specified URL
+  help        displays this message
+  mcp         starts an MCP (Model Context Protocol) server (stdio or HTTP)
+  run         runs a saved script (no LLM), then exits
+  serve       starts a WebSocket CDP server
+  version     displays the version of lightpanda-x86_64-linux
+
+Use "lightpanda-x86_64-linux help <command>" for more information about a command.
+=== agent --help ===
+agent command
+Starts an interactive AI agent that can browse the web.
+
+Usage:
+  lightpanda-x86_64-linux agent [SCRIPT] [OPTIONS] [COMMON_OPTIONS]
+
+Examples:
+  lightpanda-x86_64-linux agent                                (auto-detects API key from env)
+  lightpanda-x86_64-linux agent --provider anthropic --model claude-sonnet-4-6
+  lightpanda-x86_64-linux agent --provider huggingface         (HF serverless router, HF_TOKEN)
+  lightpanda-x86_64-linux agent --provider openrouter --model anthropic/claude-sonnet-5
+  lightpanda-x86_64-linux agent --provider ollama --model qwen3.5:latest
+  lightpanda-x86_64-linux agent --no-llm                       (basic slash-command-only REPL)
+  lightpanda-x86_64-linux run script.js                        (replay a saved script; see `run`)
+  lightpanda-x86_64-linux agent --task "..." --save out.js      (synthesize a replayable script)
+
+Arguments:
+[SCRIPT]
+          Optional path to a .js script, or `-` for stdin. Runs the script
+          (no LLM calls) and exits; `lightpanda-x86_64-linux run SCRIPT` is the preferred
+          spelling. With no script and no --task, the REPL starts; from
+          there /load runs a script and /save exports the session to a file.
+          Caution: .js files can contain evaluate(...) calls that run
+          arbitrary JavaScript in the page. Only run scripts you trust, the
+          same way you would a shell script.
+
+Options:
+  -a, --attach <PATH>
+          Feed a local file to the model alongside --task. Repeatable, one
+          file per flag. Text files are inlined (max 512 KiB each);
+          images/audio/pdf are base64-encoded (max 20 MiB each).
+          Requires --task.
+  --base-url <URL>
+          Override the API base URL for the provider. Defaults to the
+          provider's standard endpoint.
+          Ollama default: http://localhost:11434/v1.
+          llama.cpp default: http://localhost:8080/v1.
+          Hugging Face default is the serverless router
+              (https://router.huggingface.co/v1);
+              point this at a dedicated Inference Endpoint to use one.
+  --effort <LEVEL>
+          Per-turn reasoning budget, mapped to each provider's native
+          thinking/reasoning knob. Default: low in the REPL (snappy turns),
+          medium in one-shot --task mode, unless the provider sets its own
+          default (Mistral defaults to none, as its default model rejects
+          effort). In the REPL, use /effort to change it.
+          Allowed values: none, minimal, low, medium, high, xhigh.
+  --list-models
+          Print the model IDs usable with `agent` for --provider, one per
+          line, sorted, and exit. Auto-detects the provider from env when
+          --provider is omitted.
+  --model <MODEL>
+          The model name to use. Defaults to a sensible default per
+          provider. In the REPL, use /model to list and change models for
+          the active provider.
+  --no-llm
+          Force the basic REPL even when an API key is present or
+          --provider is set. Useful for testing slash commands without
+          burning tokens, or for disabling the LLM in a saved command
+          without editing the existing flags. Wins over --provider.
+  --provider <PROVIDER>
+          The AI provider. When omitted, lightpanda auto-detects an API
+          key from your environment (ANTHROPIC_API_KEY, OPENAI_API_KEY,
+          GOOGLE_API_KEY/GEMINI_API_KEY, HF_TOKEN, AI_GATEWAY_API_KEY,
+          MISTRAL_API_KEY, OPENROUTER_API_KEY, VERTEX_API_KEY). With
+          exactly one key set:
+          that provider is used. With multiple keys on a TTY: you'll be
+          prompted to pick; in non-interactive contexts, pass --provider
+          explicitly. With no keys set: falls back to the basic REPL
+          (slash commands only, no natural-language input, no LOGIN /
+          ACCEPT_COOKIES keywords).
+
+          openai_compatible targets any OpenAI-style server via
+          OPENAI_BASE_URL + OPENAI_API_KEY; it is auto-detected when
+          OPENAI_BASE_URL is set.
+
+          Vertex project mode (GOOGLE_CLOUD_PROJECT + a gcloud token)
+          works with --provider vertex; it is only auto-detected when
+          GOOGLE_GENAI_USE_VERTEXAI=1 is set too.
+
+          Local servers (ollama, llama_cpp) are never auto-detected (they
+          need no key); select them explicitly with --provider ollama /
+          --provider llama_cpp. Same for codex, which uses a ChatGPT
+          subscription (OAuth) instead of an API key.
+
+          Allowed values: "anthropic", "openai", "gemini", "huggingface",
+                          "vercel", "mistral", "openrouter", "ollama",
+                          "llama_cpp", "vertex", "codex",
+                          "openai_compatible".
+          In the REPL, use /provider to list and change providers.
+  --save <PATH>
+          Synthesize a replayable .js script from the --task run and write
+          it to PATH, instead of printing the answer. Replay it later with
+          `run PATH` (no LLM calls). Overwrites PATH if it exists.
+          A script that only reads pages (no clicks, key presses, page
+          JavaScript, logins or files written) is replayed once first; if
+          it fails or returns nothing, the model fixes it against the page
+          the replay ended on. Requires --task.
+  --search-engine <ENGINE>
+          Which web search API the `search` tool uses. Default: auto,
+          which takes the first with a key in the environment, in the
+          order brave, tavily, exa, keenable. `keenable` also works with
+          no key at all, through a rate-limited public endpoint.
+          Allowed values: auto, brave, tavily, exa, keenable.
+  --system-prompt <STRING>
+          Override the default system prompt.
+  --task <STRING>
+           One-shot mode: run a single user turn, print the final answer
+           to stdout, and exit. Conflicts with the positional script. With
+           --save, the answer is suppressed and a script is written instead.
+  --temperature <FLOAT>
+          Sampling temperature for each model request (e.g. 0.1). Ignored
+          by Anthropic; OpenAI reasoning models only accept 1. Without
+          it, the provider's default applies.
+  --trace <PATH>
+          Write one JSON line per step to PATH: each model call (latency,
+          input, cached and output tokens) and each tool call (arguments,
+          latency, result size, page URL and HTTP status), then a summary.
+          Arguments keep their $LP_* placeholders; results are not written
+          unless --trace-results is set. Overwrites PATH if it exists.
+  --trace-results
+          Also write each tool result's text to the --trace file, as the
+          model received it. Pages can be large and may hold personal
+          data, so this is off by default. Requires --trace.
+  --url <URL>
+          Open this page before the first turn. With --task it saves the
+          model a turn spent navigating; with --save the opening
+          navigation is the first line of the script.
+  --verbosity <LEVEL>
+          Stderr chatter level. Default: high when --task captures stderr
+          to a pipe or file; low otherwise. low/medium also raise
+          --log-level to err (mutes page-side console.error spam) unless
+          --log-level is set explicitly.
+          Allowed values:
+              low  silent in --task mode (final answer to stdout only);
+                   spinner + summary in REPL.
+              medium  + one `● [tool: ...]` line per call.
+              high    + the matching `[result: ...]` body (required by the
+                        benchmarks harness).
+
+The provider, model, effort, and verbosity you choose in the REPL are
+remembered per-directory in .lp-agent.zon and reused on the next run.
+
+API keys are read from the environment; see --provider for the full list.
+The local servers (Ollama, llama.cpp) do not require an API key.
+
+common options:
+  --adblock-lists <LIST>
+          EasyList-syntax filter files to load. Can be passed multiple times.
+          Requests a list blocks are failed before they leave; the URL,
+          resource type, party and $domain= of each one decide.
+          e.g. --adblock-lists easylist.txt --adblock-lists easyprivacy.txt
+  --block-cidrs <CIDR>
+          Additional CIDR ranges to block. Can be passed multiple times.
+          Prefix with '-' to allow (exempt from blocking).
+          e.g. --block-cidrs 10.0.0.0/8 --block-cidrs -10.0.0.42/32
+          Can be combined with --block-private-networks.
+  --block-urls <PATTERN>
+          URL patterns to block. Can be passed multiple times.
+          Patterns are matched case-insensitively against the full URL and '*'
+          is a wildcard.
+          e.g. --block-urls "*doubleclick*" --block-urls "*://*/*.png"
+  --block-private-networks
+          Block HTTP requests to private/internal IP addresses after DNS
+          resolution.
+          Defaults to false.
+  --ca-cert <PATH>
+          Load TLS root certificates from a PEM file. Can be passed
+          multiple times. When any --ca-cert or --ca-path is given, the
+          system trust store is replaced by these certificates.
+  --ca-path <PATH>
+          Load TLS root certificates from every file in a directory. Unlike
+          openssl, the directory does not need to be c_rehash'ed. Can be
+          passed multiple times. When any --ca-cert or --ca-path is given,
+          the system trust store is replaced by these certificates.
+  --cookie <PATH>
+          Path to a file to load cookies from (read-only). Either a JSON
+          array in the CDP/Puppeteer format, or a Netscape cookie file (the
+          cookies.txt format written by curl and wget). The format is
+          detected from the file's contents.
+          Defaults to no cookie loading.
+  --cookie-jar <PATH>
+          Path to a JSON file to save cookies to on exit (write-only).
+          Defaults to no cookie saving.
+  --cors-store-entry-limit <INT>
+          Maximum number of entries kept in the CorsStore. 0 means no limit.
+          Defaults to 1000.
+  --disable-features <FEATURE>
+          Disable a feature that is on by default. Can be passed multiple times.
+          Defaults to none disabled.
+          Allowed values:
+             cors        Skip CORS checks on fetch/XHR requests.
+  --experimental-features <FEATURE>
+          Enable an experimental, unstable feature. Can be passed multiple times.
+          Behavior may change or be removed without notice.
+          Defaults to none enabled.
+             animation     Fire animationstart, animationend and
+                           animationcancel for CSS animations, for pages
+                           that wait on them. Initial implementation can
+                           be CPU-heavy.
+             privatecache  Let the HTTP cache (--http-cache-dir) store
+                           responses with a Set-Cookie header, removing
+                           the header. The cache and the cookie store
+                           have different lifetimes and are shared
+                           differently, so a cached response without its
+                           Set-Cookie can make later requests fail.
+  --load-resources <RESOURCE>
+          Sub-resource to actually request. Can be passed multiple times.
+          Defaults to stylesheet for mcp and agent, and to none of them
+          otherwise. Passing it replaces the default.
+          Allowed values:
+             beacon      Send navigator.sendBeacon requests. Page navigation
+                         cancels inflight beacons.
+
+             iframe      When enabled, <iframe> elements are fully loaded.
+
+             image       <img> sources, so that load/error reflects the real
+                         HTTP status. Images are never decoded: only the
+                         first 16KB is read, for naturalWidth and
+                         naturalHeight (PNG, GIF, JPEG and WebP; 0 for
+                         other formats). Delays the window load event.
+
+             stylesheet  Fetch external <link rel=stylesheet> resources so
+                         their rules contribute to computed styles (and
+                         therefore to visibility checks like display,
+                         visibility, opacity, pointer-events).
+
+             worker      Enable loading dedicated and shared workers. When
+                         disabled, the Worker constructor still returns a
+                         Worker, but no script fetch is initiated and the
+                         Worker never runs.
+
+             none        Request none of them, overriding the default.
+  --http-cache-dir <PATH>
+          Directory used as a filesystem cache for network resources. Omitting
+          this disables caching.
+          Defaults to no caching.
+  --http-cache-entry-limit <INT>
+          Maximum number of entries kept in the HTTP cache. The limit is
+          soft: it is enforced at startup and when a browser session ends.
+          The cache can temporarily exceed it. 0 means no limit.
+          Defaults to 1000.
+  --http-connect-timeout <INT>
+          Time in ms to establish an HTTP connection before timing out. 0 means
+          never.
+          Defaults to 8000.
+  --http-curves <CURVES>
+          Colon-separated key exchange groups offered in the TLS handshake,
+          in preference order, e.g. "X25519:P-256:P-384". Passed to
+          libcurl's CURLOPT_SSL_EC_CURVES.
+  --http-debug
+          Enables libcurl verbose output. Output written directly to stderr
+          by licurl and does not follow the configured log format.
+          Defaults to off (not set).
+  --http-header <HEADER>
+          Extra custom header added to every outgoing HTTP request, including redirections,
+          in "Name: Value" form. Can be passed multiple times. The last one is used.
+          Note that if you add a custom header that has the same name as one of the
+          internal ones Lightpanda would use, your set header is always used instead of the
+          internal one. You should not replace internally set headers without knowing
+          perfectly well what you are doing.
+          Script set headers via CDP or JS can't override a CLI set header.
+  --http-max-concurrent <INT>
+          Maximum number of concurrent HTTP requests, shared by every
+          session.
+          Defaults to 40. For serve, defaults to 8 per
+          --cdp-max-connections with a min of 40 and a max of 256.
+  --http-max-host-open <INT>
+          Maximum open connections to a given host:port.
+          Defaults to 6.
+  --http-max-response-size <INT>
+          Limits the acceptable response size for any request
+          e.g. XHR, fetch, script loading.
+          Defaults to 1 GiB.
+  --http-nav-burst <INT>
+          Number of top-level navigations to an idle host allowed to
+          start without waiting for --http-nav-delay. After a burst,
+          navigations are spaced by --http-nav-delay again.
+          Defaults to 1.
+  --http-nav-delay <INT>
+          Minimum time in ms between two top-level navigations to the same
+          host (see --http-nav-burst). Disable by setting to 0.
+          Defaults to 0.
+  --http-proxy <URL>
+          HTTP proxy for all HTTP requests.
+          username:password may be included for basic auth.
+          Defaults to none.
+  --http-timeout <INT>
+          Maximum time in ms the transfer is allowed to complete. 0 means never.
+          Defaults to 15000.
+  --http-version <VERSION>
+          HTTP version to negotiate. "1.1" never offers HTTP/2. "auto"
+          picks the best available option.
+          Defaults to "auto".
+          Allowed values: "auto", "1.1".
+  --insecure-disable-tls-host-verification
+          Disables host verification on all HTTP requests.
+          Only set this if you understand and accept the risk.
+  --locale <TAG>
+          BCP 47 language tag driving navigator.language, the
+          Accept-Language header and the default locale of Intl and
+          toLocaleString. Defaults to en-US.
+  --log-filter <SCOPE>
+          Filter logs per scope, applied first-to-last. Can be passed multiple times.
+          "-X" (or bare "X") filters out a scope, "+X" filters it in, and
+          "all" targets every scope.
+          e.g. --log-filter http --log-filter unknown_prop
+          hides those two.
+          --log-filter -all --log-filter +cdp
+          hides everything except cdp.
+  --log-format <FORMAT>
+          The log format.
+          Defaults to logfmt.
+          Allowed values: "pretty", "logfmt".
+  --log-level <LEVEL>
+          The log level.
+          Defaults to warn.
+          Allowed values: "debug", "info", "warn", "error", "fatal".
+  --obey-robots
+          Fetches and obeys robots.txt of the target page.
+          Defaults to false.
+  --proxy-bearer-token <TOKEN>
+          Token sent for bearer authentication with the proxy:
+          Proxy-Authorization: Bearer <token>.
+  --render-font <PATH>
+          Font file (TrueType, OpenType or collection) used by the png and pdf
+          dumps, and by screenshots, for characters the bundled DejaVu fonts
+          lack, e.g. CJK. Can be passed multiple times; earlier files win.
+          e.g. --render-font NotoSansCJK-Regular.ttc
+  --robot-store-entry-limit <INT>
+          Maximum number of entries kept in the RobotStore. 0 means no limit.
+          Defaults to 1000.
+  --timezone <IANA>
+          Time zone used by Date and Intl, e.g. Europe/Paris or UTC.
+          Defaults to the host time zone.
+  --user-agent <STRING>
+          Override the User-Agent header entirely. Must not impersonate other
+          browsers; any value containing "Mozilla" is forbidden. The browser
+          still sends Sec-Ch-Ua. Incompatible with --user-agent-suffix.
+  --user-agent-suffix <STRING>
+          Suffix appended to the Lightpanda/X.Y User-Agent.
+  --v8-flags-unsafe <FLAGS>
+          Flags passed as-is to the V8 JavaScript engine, space-separated.
+          e.g. --v8-flags-unsafe "--expose-gc --stack-size 1000".
+          Unsupported escape hatch: V8 does not validate flags against the
+          prebuilt snapshot, so an incompatible flag can misbehave or
+          crash at any point.
+  --v8-gc-auto-min-mb <INT>
+          V8 heap size, in megabytes, below which V8 does not start a full
+          garbage collection on its own. When set to 0, V8 will base the
+          value on what survived the last GC. Higher values typically cost
+          more memory but less CPU.
+          Defaults to 32, 0 keeps the V8 default.
+  --v8-gc-request-min-mb <INT>
+          Heap size, in megabytes, below which cleanup events (e.g.
+          page teardown) do not notify V8 of memory pressure. Low numbers
+          typically cost more CPU but can help keep memory usage down.
+          Defaults to 1 (1MiB) in serve (CDP), mcp and agent mode.
+          V8 GC hints are disabled by default with fetch.
+  --v8-max-heap-mb <INT>
+          Maximum V8 heap size in megabytes, per browser instance. Values
+          below ~16 are clamped by V8 and all behave the same.
+          Defaults to the V8 default (based on available memory).
+  --watchdog-ms <INT>
+          Terminates JavaScript when the browser stalls — stays busy for
+          this long without returning to its network poll (e.g. a page
+          stuck in an endless script loop). In serve mode the CDP
+          connection is then closed. Unlike fetch's --terminate-ms, an idle
+          or normally-working page never trips this.
+          Defaults to [a very generous] 30000, disable by setting to 0.
+  --web-bot-auth-domain <DOMAIN>
+          Your domain, e.g. yourdomain.com.
+          Sends Signature-Agent: "https://<DOMAIN>". The key directory
+          is served at /.well-known/http-message-signatures-directory
+          on that origin.
+  --web-bot-auth-key-file <PATH>
+          Path to the Ed25519 private key PEM file.
+  --web-bot-auth-keyid <STRING>
+          The JWK thumbprint of your public key.
+  --ws-max-concurrent <INT>
+          Maximum number of concurrent WebSocket connections.
+          Defaults to 8.
+=== completion --help ===
+usage: lightpanda-x86_64-linux completion <bash | fish | zsh>
+
+Prints a shell completion script for lightpanda-x86_64-linux to stdout.
+
+Examples:
+  lightpanda-x86_64-linux completion fish | source
+  lightpanda-x86_64-linux completion fish > ~/.config/fish/completions/lightpanda-x86_64-linux.fish
+  lightpanda-x86_64-linux completion bash > ~/.local/share/bash-completion/completions/lightpanda-x86_64-linux
+  lightpanda-x86_64-linux completion zsh > ~/.zfunc/_lightpanda-x86_64-linux
+          then add `fpath=(~/.zfunc $fpath)` before `compinit` in ~/.zshrc
+=== fetch --help ===
+usage: lightpanda-x86_64-linux fetch <url>... [OPTIONS] [COMMON_OPTIONS]
+
+Fetches one or more URLs. Each URL is loaded in its own page. Passing more
+than one URL requires --json.
+
+options:
+  --cookie <PATH>
+          Path to a file to load cookies from (read-only). Either a JSON
+          array in the CDP/Puppeteer format, or a Netscape cookie file (the
+          cookies.txt format written by curl and wget). The format is
+          detected from the file's contents.
+          Defaults to no cookie loading.
+  --cookie-jar <PATH>
+          Path to a JSON file to save cookies to on exit (write-only).
+          Defaults to no cookie saving.
+  --dump <DUMP>
+          Dumps the document to stdout.
+          Defaults to no dump.
+          Allowed values:
+              html               Serialized HTML of the DOM.
+              markdown           Converts content to Markdown. Asks
+                                 the server for markdown first; when
+                                 it sends some, that is dumped as-is
+                                 (logged as "markdown served"). Not
+                                 with --dump-selector, --wait-selector,
+                                 --wait-script or --inject-script,
+                                 which need the DOM.
+              pdf                Text-only rendering of the page as a
+                                 PDF file (base64 with --json).
+              png                Rendering of the page as a PNG image
+                                 (base64 with --json); see --png-mode.
+              semantic_tree      JSON-serialized semantic tree.
+              semantic_tree_text Pruned plain-text semantic tree.
+              structured_data    JSON-LD, OpenGraph, Twitter card, meta
+                                 and link tags as JSON.
+  --dump-max-bytes <INT>
+          Soft cap on the dumped html or markdown, in bytes. Output is cut
+          at a UTF-8 boundary and a '[truncated]' marker is appended.
+          Defaults to no cap.
+  --dump-selector <QUERY>
+          Dump only the first element matching the CSS selector instead
+          of the whole document. Fails if nothing matches.
+  --fail-on-http-error
+          Exit with code 22 when any page's HTTP status is 400 or above.
+          The dump is still written. Navigation and wait failures exit
+          with code 1 regardless of this flag.
+          Defaults to false.
+  --inject-script <EXPR>
+          JavaScript to execute as the document's <head> is parsed, before any
+          other scripts in the page run. Can be passed multiple times; scripts
+          run in order.
+  --inject-script-file <PATH>
+          Like --inject-script, but reads the script from a file. Can be passed
+          multiple times; can be mixed with --inject-script and runs in CLI order.
+  --json
+          Capture and print the status of the fetch as JSON. A single URL
+          prints one object; multiple URLs print {"results": [ ... ]} with
+          one object per URL. When used with --dump <MODE> the dumped
+          content is wrapped within each object. Each object carries an
+          "error" field: null, or the name of the navigation, wait or
+          dump failure for that URL. One failed URL does not stop the
+          others; the process exits 1 if any URL failed.
+  --markdown-alternate
+          With --dump markdown, when a page links a markdown version of
+          itself (<link rel="alternate" type="text/markdown">), dump that
+          file instead of converting the page. The file is the author's
+          and can differ from the rendered page. Falls back to converting
+          the page when there is no such link or it does not load as
+          markdown (text/markdown, or text/plain since many servers send
+          .md files that way). The alternate's URL is logged; with
+          --json, "url" is where the markdown came from. The alternate
+          loads within what is left of --wait-ms. Defaults to false.
+  --metrics
+          Write metrics (Prometheus text format) to stdout on exit, after
+          any --dump output.
+          Defaults to false.
+  --png-mode <MODE>
+          How --dump png draws the page. Allowed values:
+              layout    How the layout engine sees the page. Matching the
+                        positions reported by getBoundingClientRect.
+              reader    The page's text in one readable column.
+          Defaults to layout.
+  --strip-mode <STRIP>
+          Tag group to remove from dump. Can be passed multiple times.
+          Defaults to stripping nothing.
+          Allowed values:
+              clutter   Heuristic to keep only the main content, in the
+                        manner of reader modes. May fallback to `shell`
+                        (which may itself fall back to a full dump).
+              css       Includes style and link[rel=stylesheet].
+              js        Script and link[as=script, rel=preload].
+              invisible Best-effort hidden elements (e.g. display:none,
+                        <template>).
+              shell     Page chrome by markup: nav, aside, dialog,
+                        page-level header and footer. Full dump when
+                        `shell` would remove most of the text.
+              ui        Includes img, picture, video, CSS and SVG.
+  --terminate-ms <INT>
+          Hard deadline in milliseconds. After this time elapses, JavaScript
+          execution is forcibly terminated (e.g. for pages with endless scripts).
+          Unlike --wait-ms, which only stops waiting, --terminate-ms aborts the
+          page.
+          Defaults to no terminate.
+  --wait-ms <INT>
+          Wait time in milliseconds. Supersedes all other --wait parameters.
+          Defaults to 5000.
+  --wait-script <EXPR>
+          Wait for a JavaScript expression to return truthy. Checked after
+          --wait-until condition is met.
+  --wait-script-file <PATH>
+          Like --wait-script, but reads the script from a file.
+  --wait-selector <QUERY>
+          Wait for an element matching the CSS selector to appear. Checked after
+          --wait-until condition is met.
+  --wait-until <UNTIL>
+          Wait until the specified event. Allowed values:
+              domcontentloaded  The 'DOMContentLoaded' event. Often too early
+                                for content to be reliably loaded. Pairs well
+                                with another --wait-* (e.g. --wait-selector).
+              done              Full quiescence, no pending scripts/network.
+                                Polling, keepalive requests and telemetry can
+                                hold it until --wait-ms.
+              load              The 'load' event.
+              networkalmostidle At most 2 requests in flight for the last
+                                500ms.
+              networkidle       No network activity for the last 500ms.
+              settled           Experimental. Waits for load, then for the
+                                requests and short timers that page-load work
+                                started, ignoring intervals, long timeouts,
+                                idle callbacks and WebSocket traffic.
+                                Resolves at load when load started nothing.
+          Defaults to 'load'.
+          If --wait-selector, --wait-script or --wait-script-file is specified,
+          this step is skipped unless explicitly specified. If both are
+          specified, this step is run first.
+  --with-base
+          Add a <base> tag in dump.
+          Defaults to false.
+  --with-frames
+          Includes the contents of iframes.
+          Defaults to false.
+
+common options:
+  --adblock-lists <LIST>
+          EasyList-syntax filter files to load. Can be passed multiple times.
+          Requests a list blocks are failed before they leave; the URL,
+          resource type, party and $domain= of each one decide.
+          e.g. --adblock-lists easylist.txt --adblock-lists easyprivacy.txt
+  --block-cidrs <CIDR>
+          Additional CIDR ranges to block. Can be passed multiple times.
+          Prefix with '-' to allow (exempt from blocking).
+          e.g. --block-cidrs 10.0.0.0/8 --block-cidrs -10.0.0.42/32
+          Can be combined with --block-private-networks.
+  --block-urls <PATTERN>
+          URL patterns to block. Can be passed multiple times.
+          Patterns are matched case-insensitively against the full URL and '*'
+          is a wildcard.
+          e.g. --block-urls "*doubleclick*" --block-urls "*://*/*.png"
+  --block-private-networks
+          Block HTTP requests to private/internal IP addresses after DNS
+          resolution.
+          Defaults to false.
+  --ca-cert <PATH>
+          Load TLS root certificates from a PEM file. Can be passed
+          multiple times. When any --ca-cert or --ca-path is given, the
+          system trust store is replaced by these certificates.
+  --ca-path <PATH>
+          Load TLS root certificates from every file in a directory. Unlike
+          openssl, the directory does not need to be c_rehash'ed. Can be
+          passed multiple times. When any --ca-cert or --ca-path is given,
+          the system trust store is replaced by these certificates.
+  --cookie <PATH>
+          Path to a file to load cookies from (read-only). Either a JSON
+          array in the CDP/Puppeteer format, or a Netscape cookie file (the
+          cookies.txt format written by curl and wget). The format is
+          detected from the file's contents.
+          Defaults to no cookie loading.
+  --cookie-jar <PATH>
+          Path to a JSON file to save cookies to on exit (write-only).
+          Defaults to no cookie saving.
+  --cors-store-entry-limit <INT>
+          Maximum number of entries kept in the CorsStore. 0 means no limit.
+          Defaults to 1000.
+  --disable-features <FEATURE>
+          Disable a feature that is on by default. Can be passed multiple times.
+          Defaults to none disabled.
+          Allowed values:
+             cors        Skip CORS checks on fetch/XHR requests.
+  --experimental-features <FEATURE>
+          Enable an experimental, unstable feature. Can be passed multiple times.
+          Behavior may change or be removed without notice.
+          Defaults to none enabled.
+             animation     Fire animationstart, animationend and
+                           animationcancel for CSS animations, for pages
+                           that wait on them. Initial implementation can
+                           be CPU-heavy.
+             privatecache  Let the HTTP cache (--http-cache-dir) store
+                           responses with a Set-Cookie header, removing
+                           the header. The cache and the cookie store
+                           have different lifetimes and are shared
+                           differently, so a cached response without its
+                           Set-Cookie can make later requests fail.
+  --load-resources <RESOURCE>
+          Sub-resource to actually request. Can be passed multiple times.
+          Defaults to stylesheet for mcp and agent, and to none of them
+          otherwise. Passing it replaces the default.
+          Allowed values:
+             beacon      Send navigator.sendBeacon requests. Page navigation
+                         cancels inflight beacons.
+
+             iframe      When enabled, <iframe> elements are fully loaded.
+
+             image       <img> sources, so that load/error reflects the real
+                         HTTP status. Images are never decoded: only the
+                         first 16KB is read, for naturalWidth and
+                         naturalHeight (PNG, GIF, JPEG and WebP; 0 for
+                         other formats). Delays the window load event.
+
+             stylesheet  Fetch external <link rel=stylesheet> resources so
+                         their rules contribute to computed styles (and
+                         therefore to visibility checks like display,
+                         visibility, opacity, pointer-events).
+
+             worker      Enable loading dedicated and shared workers. When
+                         disabled, the Worker constructor still returns a
+                         Worker, but no script fetch is initiated and the
+                         Worker never runs.
+
+             none        Request none of them, overriding the default.
+  --http-cache-dir <PATH>
+          Directory used as a filesystem cache for network resources. Omitting
+          this disables caching.
+          Defaults to no caching.
+  --http-cache-entry-limit <INT>
+          Maximum number of entries kept in the HTTP cache. The limit is
+          soft: it is enforced at startup and when a browser session ends.
+          The cache can temporarily exceed it. 0 means no limit.
+          Defaults to 1000.
+  --http-connect-timeout <INT>
+          Time in ms to establish an HTTP connection before timing out. 0 means
+          never.
+          Defaults to 8000.
+  --http-curves <CURVES>
+          Colon-separated key exchange groups offered in the TLS handshake,
+          in preference order, e.g. "X25519:P-256:P-384". Passed to
+          libcurl's CURLOPT_SSL_EC_CURVES.
+  --http-debug
+          Enables libcurl verbose output. Output written directly to stderr
+          by licurl and does not follow the configured log format.
+          Defaults to off (not set).
+  --http-header <HEADER>
+          Extra custom header added to every outgoing HTTP request, including redirections,
+          in "Name: Value" form. Can be passed multiple times. The last one is used.
+          Note that if you add a custom header that has the same name as one of the
+          internal ones Lightpanda would use, your set header is always used instead of the
+          internal one. You should not replace internally set headers without knowing
+          perfectly well what you are doing.
+          Script set headers via CDP or JS can't override a CLI set header.
+  --http-max-concurrent <INT>
+          Maximum number of concurrent HTTP requests, shared by every
+          session.
+          Defaults to 40. For serve, defaults to 8 per
+          --cdp-max-connections with a min of 40 and a max of 256.
+  --http-max-host-open <INT>
+          Maximum open connections to a given host:port.
+          Defaults to 6.
+  --http-max-response-size <INT>
+          Limits the acceptable response size for any request
+          e.g. XHR, fetch, script loading.
+          Defaults to 1 GiB.
+  --http-nav-burst <INT>
+          Number of top-level navigations to an idle host allowed to
+          start without waiting for --http-nav-delay. After a burst,
+          navigations are spaced by --http-nav-delay again.
+          Defaults to 1.
+  --http-nav-delay <INT>
+          Minimum time in ms between two top-level navigations to the same
+          host (see --http-nav-burst). Disable by setting to 0.
+          Defaults to 0.
+  --http-proxy <URL>
+          HTTP proxy for all HTTP requests.
+          username:password may be included for basic auth.
+          Defaults to none.
+  --http-timeout <INT>
+          Maximum time in ms the transfer is allowed to complete. 0 means never.
+          Defaults to 15000.
+  --http-version <VERSION>
+          HTTP version to negotiate. "1.1" never offers HTTP/2. "auto"
+          picks the best available option.
+          Defaults to "auto".
+          Allowed values: "auto", "1.1".
+  --insecure-disable-tls-host-verification
+          Disables host verification on all HTTP requests.
+          Only set this if you understand and accept the risk.
+  --locale <TAG>
+          BCP 47 language tag driving navigator.language, the
+          Accept-Language header and the default locale of Intl and
+          toLocaleString. Defaults to en-US.
+  --log-filter <SCOPE>
+          Filter logs per scope, applied first-to-last. Can be passed multiple times.
+          "-X" (or bare "X") filters out a scope, "+X" filters it in, and
+          "all" targets every scope.
+          e.g. --log-filter http --log-filter unknown_prop
+          hides those two.
+          --log-filter -all --log-filter +cdp
+          hides everything except cdp.
+  --log-format <FORMAT>
+          The log format.
+          Defaults to logfmt.
+          Allowed values: "pretty", "logfmt".
+  --log-level <LEVEL>
+          The log level.
+          Defaults to warn.
+          Allowed values: "debug", "info", "warn", "error", "fatal".
+  --obey-robots
+          Fetches and obeys robots.txt of the target page.
+          Defaults to false.
+  --proxy-bearer-token <TOKEN>
+          Token sent for bearer authentication with the proxy:
+          Proxy-Authorization: Bearer <token>.
+  --render-font <PATH>
+          Font file (TrueType, OpenType or collection) used by the png and pdf
+          dumps, and by screenshots, for characters the bundled DejaVu fonts
+          lack, e.g. CJK. Can be passed multiple times; earlier files win.
+          e.g. --render-font NotoSansCJK-Regular.ttc
+  --robot-store-entry-limit <INT>
+          Maximum number of entries kept in the RobotStore. 0 means no limit.
+          Defaults to 1000.
+  --timezone <IANA>
+          Time zone used by Date and Intl, e.g. Europe/Paris or UTC.
+          Defaults to the host time zone.
+  --user-agent <STRING>
+          Override the User-Agent header entirely. Must not impersonate other
+          browsers; any value containing "Mozilla" is forbidden. The browser
+          still sends Sec-Ch-Ua. Incompatible with --user-agent-suffix.
+  --user-agent-suffix <STRING>
+          Suffix appended to the Lightpanda/X.Y User-Agent.
+  --v8-flags-unsafe <FLAGS>
+          Flags passed as-is to the V8 JavaScript engine, space-separated.
+          e.g. --v8-flags-unsafe "--expose-gc --stack-size 1000".
+          Unsupported escape hatch: V8 does not validate flags against the
+          prebuilt snapshot, so an incompatible flag can misbehave or
+          crash at any point.
+  --v8-gc-auto-min-mb <INT>
+          V8 heap size, in megabytes, below which V8 does not start a full
+          garbage collection on its own. When set to 0, V8 will base the
+          value on what survived the last GC. Higher values typically cost
+          more memory but less CPU.
+          Defaults to 32, 0 keeps the V8 default.
+  --v8-gc-request-min-mb <INT>
+          Heap size, in megabytes, below which cleanup events (e.g.
+          page teardown) do not notify V8 of memory pressure. Low numbers
+          typically cost more CPU but can help keep memory usage down.
+          Defaults to 1 (1MiB) in serve (CDP), mcp and agent mode.
+          V8 GC hints are disabled by default with fetch.
+  --v8-max-heap-mb <INT>
+          Maximum V8 heap size in megabytes, per browser instance. Values
+          below ~16 are clamped by V8 and all behave the same.
+          Defaults to the V8 default (based on available memory).
+  --watchdog-ms <INT>
+          Terminates JavaScript when the browser stalls — stays busy for
+          this long without returning to its network poll (e.g. a page
+          stuck in an endless script loop). In serve mode the CDP
+          connection is then closed. Unlike fetch's --terminate-ms, an idle
+          or normally-working page never trips this.
+          Defaults to [a very generous] 30000, disable by setting to 0.
+  --web-bot-auth-domain <DOMAIN>
+          Your domain, e.g. yourdomain.com.
+          Sends Signature-Agent: "https://<DOMAIN>". The key directory
+          is served at /.well-known/http-message-signatures-directory
+          on that origin.
+  --web-bot-auth-key-file <PATH>
+          Path to the Ed25519 private key PEM file.
+  --web-bot-auth-keyid <STRING>
+          The JWK thumbprint of your public key.
+  --ws-max-concurrent <INT>
+          Maximum number of concurrent WebSocket connections.
+          Defaults to 8.
+=== help --help ===
+$time=1796230807298 $scope=app $level=fatal $msg="unknown command" arg=--help did_you_mean=help
+rc=1
+=== mcp --help ===
+usage: lightpanda-x86_64-linux mcp [OPTIONS] [COMMON_OPTIONS]
+
+Starts an MCP (Model Context Protocol) server. Defaults to stdio; pass
+--port to serve over HTTP with an independent browsing session per client.
+
+options:
+  --cdp-port <INT>
+          Also run a CDP (WebSocket) server on this port. Cannot be
+          combined with --port (they share one network listener).
+          Defaults to disabled.
+  --cookie <PATH>
+          Path to a file to load cookies from (read-only). Either a JSON
+          array in the CDP/Puppeteer format, or a Netscape cookie file (the
+          cookies.txt format written by curl and wget). The format is
+          detected from the file's contents.
+          Defaults to no cookie loading.
+  --cookie-jar <PATH>
+          Path to a JSON file to save cookies to on exit (write-only).
+          Defaults to no cookie saving.
+  --host <HOST>
+          Host to bind when --port is set (e.g. 0.0.0.0 for all interfaces).
+          Defaults to "127.0.0.1".
+  --http-session-timeout <INT>
+          Seconds before an idle HTTP session (--port) is closed. A later
+          request with its Mcp-Session-Id gets 404, so the client starts
+          a new session. The default session is never closed; only its
+          pages are, and it keeps its cookies.
+          Defaults to 0, which disables it (sessions live until closed).
+  --list-tools
+          Print every tool name, comma-separated as --tools takes them,
+          and exit.
+  --port <INT>
+          Serve MCP over HTTP on this port instead of stdio. Clients POST
+          JSON-RPC to /mcp; route requests to a session with the
+          Mcp-Session-Id header.
+          Defaults to stdio (no HTTP server).
+  --tools <NAME>
+          Expose only this tool. Can be passed multiple times, and each
+          value can be a comma-separated list, e.g. --tools goto,tree,click.
+          The others are neither listed nor callable, which keeps their
+          definitions out of the client's context. It is not a sandbox:
+          a listed tool keeps its full reach (run and waitForScript
+          execute scripts, markdown takes a url), and resources are
+          unaffected. See --list-tools for the names.
+          Defaults to every tool.
+
+common options:
+  --adblock-lists <LIST>
+          EasyList-syntax filter files to load. Can be passed multiple times.
+          Requests a list blocks are failed before they leave; the URL,
+          resource type, party and $domain= of each one decide.
+          e.g. --adblock-lists easylist.txt --adblock-lists easyprivacy.txt
+  --block-cidrs <CIDR>
+          Additional CIDR ranges to block. Can be passed multiple times.
+          Prefix with '-' to allow (exempt from blocking).
+          e.g. --block-cidrs 10.0.0.0/8 --block-cidrs -10.0.0.42/32
+          Can be combined with --block-private-networks.
+  --block-urls <PATTERN>
+          URL patterns to block. Can be passed multiple times.
+          Patterns are matched case-insensitively against the full URL and '*'
+          is a wildcard.
+          e.g. --block-urls "*doubleclick*" --block-urls "*://*/*.png"
+  --block-private-networks
+          Block HTTP requests to private/internal IP addresses after DNS
+          resolution.
+          Defaults to false.
+  --ca-cert <PATH>
+          Load TLS root certificates from a PEM file. Can be passed
+          multiple times. When any --ca-cert or --ca-path is given, the
+          system trust store is replaced by these certificates.
+  --ca-path <PATH>
+          Load TLS root certificates from every file in a directory. Unlike
+          openssl, the directory does not need to be c_rehash'ed. Can be
+          passed multiple times. When any --ca-cert or --ca-path is given,
+          the system trust store is replaced by these certificates.
+  --cookie <PATH>
+          Path to a file to load cookies from (read-only). Either a JSON
+          array in the CDP/Puppeteer format, or a Netscape cookie file (the
+          cookies.txt format written by curl and wget). The format is
+          detected from the file's contents.
+          Defaults to no cookie loading.
+  --cookie-jar <PATH>
+          Path to a JSON file to save cookies to on exit (write-only).
+          Defaults to no cookie saving.
+  --cors-store-entry-limit <INT>
+          Maximum number of entries kept in the CorsStore. 0 means no limit.
+          Defaults to 1000.
+  --disable-features <FEATURE>
+          Disable a feature that is on by default. Can be passed multiple times.
+          Defaults to none disabled.
+          Allowed values:
+             cors        Skip CORS checks on fetch/XHR requests.
+  --experimental-features <FEATURE>
+          Enable an experimental, unstable feature. Can be passed multiple times.
+          Behavior may change or be removed without notice.
+          Defaults to none enabled.
+             animation     Fire animationstart, animationend and
+                           animationcancel for CSS animations, for pages
+                           that wait on them. Initial implementation can
+                           be CPU-heavy.
+             privatecache  Let the HTTP cache (--http-cache-dir) store
+                           responses with a Set-Cookie header, removing
+                           the header. The cache and the cookie store
+                           have different lifetimes and are shared
+                           differently, so a cached response without its
+                           Set-Cookie can make later requests fail.
+  --load-resources <RESOURCE>
+          Sub-resource to actually request. Can be passed multiple times.
+          Defaults to stylesheet for mcp and agent, and to none of them
+          otherwise. Passing it replaces the default.
+          Allowed values:
+             beacon      Send navigator.sendBeacon requests. Page navigation
+                         cancels inflight beacons.
+
+             iframe      When enabled, <iframe> elements are fully loaded.
+
+             image       <img> sources, so that load/error reflects the real
+                         HTTP status. Images are never decoded: only the
+                         first 16KB is read, for naturalWidth and
+                         naturalHeight (PNG, GIF, JPEG and WebP; 0 for
+                         other formats). Delays the window load event.
+
+             stylesheet  Fetch external <link rel=stylesheet> resources so
+                         their rules contribute to computed styles (and
+                         therefore to visibility checks like display,
+                         visibility, opacity, pointer-events).
+
+             worker      Enable loading dedicated and shared workers. When
+                         disabled, the Worker constructor still returns a
+                         Worker, but no script fetch is initiated and the
+                         Worker never runs.
+
+             none        Request none of them, overriding the default.
+  --http-cache-dir <PATH>
+          Directory used as a filesystem cache for network resources. Omitting
+          this disables caching.
+          Defaults to no caching.
+  --http-cache-entry-limit <INT>
+          Maximum number of entries kept in the HTTP cache. The limit is
+          soft: it is enforced at startup and when a browser session ends.
+          The cache can temporarily exceed it. 0 means no limit.
+          Defaults to 1000.
+  --http-connect-timeout <INT>
+          Time in ms to establish an HTTP connection before timing out. 0 means
+          never.
+          Defaults to 8000.
+  --http-curves <CURVES>
+          Colon-separated key exchange groups offered in the TLS handshake,
+          in preference order, e.g. "X25519:P-256:P-384". Passed to
+          libcurl's CURLOPT_SSL_EC_CURVES.
+  --http-debug
+          Enables libcurl verbose output. Output written directly to stderr
+          by licurl and does not follow the configured log format.
+          Defaults to off (not set).
+  --http-header <HEADER>
+          Extra custom header added to every outgoing HTTP request, including redirections,
+          in "Name: Value" form. Can be passed multiple times. The last one is used.
+          Note that if you add a custom header that has the same name as one of the
+          internal ones Lightpanda would use, your set header is always used instead of the
+          internal one. You should not replace internally set headers without knowing
+          perfectly well what you are doing.
+          Script set headers via CDP or JS can't override a CLI set header.
+  --http-max-concurrent <INT>
+          Maximum number of concurrent HTTP requests, shared by every
+          session.
+          Defaults to 40. For serve, defaults to 8 per
+          --cdp-max-connections with a min of 40 and a max of 256.
+  --http-max-host-open <INT>
+          Maximum open connections to a given host:port.
+          Defaults to 6.
+  --http-max-response-size <INT>
+          Limits the acceptable response size for any request
+          e.g. XHR, fetch, script loading.
+          Defaults to 1 GiB.
+  --http-nav-burst <INT>
+          Number of top-level navigations to an idle host allowed to
+          start without waiting for --http-nav-delay. After a burst,
+          navigations are spaced by --http-nav-delay again.
+          Defaults to 1.
+  --http-nav-delay <INT>
+          Minimum time in ms between two top-level navigations to the same
+          host (see --http-nav-burst). Disable by setting to 0.
+          Defaults to 0.
+  --http-proxy <URL>
+          HTTP proxy for all HTTP requests.
+          username:password may be included for basic auth.
+          Defaults to none.
+  --http-timeout <INT>
+          Maximum time in ms the transfer is allowed to complete. 0 means never.
+          Defaults to 15000.
+  --http-version <VERSION>
+          HTTP version to negotiate. "1.1" never offers HTTP/2. "auto"
+          picks the best available option.
+          Defaults to "auto".
+          Allowed values: "auto", "1.1".
+  --insecure-disable-tls-host-verification
+          Disables host verification on all HTTP requests.
+          Only set this if you understand and accept the risk.
+  --locale <TAG>
+          BCP 47 language tag driving navigator.language, the
+          Accept-Language header and the default locale of Intl and
+          toLocaleString. Defaults to en-US.
+  --log-filter <SCOPE>
+          Filter logs per scope, applied first-to-last. Can be passed multiple times.
+          "-X" (or bare "X") filters out a scope, "+X" filters it in, and
+          "all" targets every scope.
+          e.g. --log-filter http --log-filter unknown_prop
+          hides those two.
+          --log-filter -all --log-filter +cdp
+          hides everything except cdp.
+  --log-format <FORMAT>
+          The log format.
+          Defaults to logfmt.
+          Allowed values: "pretty", "logfmt".
+  --log-level <LEVEL>
+          The log level.
+          Defaults to warn.
+          Allowed values: "debug", "info", "warn", "error", "fatal".
+  --obey-robots
+          Fetches and obeys robots.txt of the target page.
+          Defaults to false.
+  --proxy-bearer-token <TOKEN>
+          Token sent for bearer authentication with the proxy:
+          Proxy-Authorization: Bearer <token>.
+  --render-font <PATH>
+          Font file (TrueType, OpenType or collection) used by the png and pdf
+          dumps, and by screenshots, for characters the bundled DejaVu fonts
+          lack, e.g. CJK. Can be passed multiple times; earlier files win.
+          e.g. --render-font NotoSansCJK-Regular.ttc
+  --robot-store-entry-limit <INT>
+          Maximum number of entries kept in the RobotStore. 0 means no limit.
+          Defaults to 1000.
+  --timezone <IANA>
+          Time zone used by Date and Intl, e.g. Europe/Paris or UTC.
+          Defaults to the host time zone.
+  --user-agent <STRING>
+          Override the User-Agent header entirely. Must not impersonate other
+          browsers; any value containing "Mozilla" is forbidden. The browser
+          still sends Sec-Ch-Ua. Incompatible with --user-agent-suffix.
+  --user-agent-suffix <STRING>
+          Suffix appended to the Lightpanda/X.Y User-Agent.
+  --v8-flags-unsafe <FLAGS>
+          Flags passed as-is to the V8 JavaScript engine, space-separated.
+          e.g. --v8-flags-unsafe "--expose-gc --stack-size 1000".
+          Unsupported escape hatch: V8 does not validate flags against the
+          prebuilt snapshot, so an incompatible flag can misbehave or
+          crash at any point.
+  --v8-gc-auto-min-mb <INT>
+          V8 heap size, in megabytes, below which V8 does not start a full
+          garbage collection on its own. When set to 0, V8 will base the
+          value on what survived the last GC. Higher values typically cost
+          more memory but less CPU.
+          Defaults to 32, 0 keeps the V8 default.
+  --v8-gc-request-min-mb <INT>
+          Heap size, in megabytes, below which cleanup events (e.g.
+          page teardown) do not notify V8 of memory pressure. Low numbers
+          typically cost more CPU but can help keep memory usage down.
+          Defaults to 1 (1MiB) in serve (CDP), mcp and agent mode.
+          V8 GC hints are disabled by default with fetch.
+  --v8-max-heap-mb <INT>
+          Maximum V8 heap size in megabytes, per browser instance. Values
+          below ~16 are clamped by V8 and all behave the same.
+          Defaults to the V8 default (based on available memory).
+  --watchdog-ms <INT>
+          Terminates JavaScript when the browser stalls — stays busy for
+          this long without returning to its network poll (e.g. a page
+          stuck in an endless script loop). In serve mode the CDP
+          connection is then closed. Unlike fetch's --terminate-ms, an idle
+          or normally-working page never trips this.
+          Defaults to [a very generous] 30000, disable by setting to 0.
+  --web-bot-auth-domain <DOMAIN>
+          Your domain, e.g. yourdomain.com.
+          Sends Signature-Agent: "https://<DOMAIN>". The key directory
+          is served at /.well-known/http-message-signatures-directory
+          on that origin.
+  --web-bot-auth-key-file <PATH>
+          Path to the Ed25519 private key PEM file.
+  --web-bot-auth-keyid <STRING>
+          The JWK thumbprint of your public key.
+  --ws-max-concurrent <INT>
+          Maximum number of concurrent WebSocket connections.
+          Defaults to 8.
+=== run --help ===
+run command
+Runs a saved script, then exits. No LLM calls, no API key needed.
+
+Usage:
+  lightpanda-x86_64-linux run <SCRIPT | -> [COMMON_OPTIONS]
+
+Examples:
+  lightpanda-x86_64-linux run script.js                        (replay a saved script)
+  cat script.js | lightpanda-x86_64-linux run -                (read the script from stdin)
+
+Arguments:
+<SCRIPT>
+          Path to a .js script to run, then exit. Produce one with
+          `lightpanda-x86_64-linux agent --task "..." --save script.js`, or `/save` from the
+          agent REPL. Pass `-` to read the script from stdin instead.
+          Caution: .js files can contain evaluate(...) calls that run
+          arbitrary JavaScript in the page. Only run scripts you trust, the
+          same way you would a shell script.
+
+common options:
+  --adblock-lists <LIST>
+          EasyList-syntax filter files to load. Can be passed multiple times.
+          Requests a list blocks are failed before they leave; the URL,
+          resource type, party and $domain= of each one decide.
+          e.g. --adblock-lists easylist.txt --adblock-lists easyprivacy.txt
+  --block-cidrs <CIDR>
+          Additional CIDR ranges to block. Can be passed multiple times.
+          Prefix with '-' to allow (exempt from blocking).
+          e.g. --block-cidrs 10.0.0.0/8 --block-cidrs -10.0.0.42/32
+          Can be combined with --block-private-networks.
+  --block-urls <PATTERN>
+          URL patterns to block. Can be passed multiple times.
+          Patterns are matched case-insensitively against the full URL and '*'
+          is a wildcard.
+          e.g. --block-urls "*doubleclick*" --block-urls "*://*/*.png"
+  --block-private-networks
+          Block HTTP requests to private/internal IP addresses after DNS
+          resolution.
+          Defaults to false.
+  --ca-cert <PATH>
+          Load TLS root certificates from a PEM file. Can be passed
+          multiple times. When any --ca-cert or --ca-path is given, the
+          system trust store is replaced by these certificates.
+  --ca-path <PATH>
+          Load TLS root certificates from every file in a directory. Unlike
+          openssl, the directory does not need to be c_rehash'ed. Can be
+          passed multiple times. When any --ca-cert or --ca-path is given,
+          the system trust store is replaced by these certificates.
+  --cookie <PATH>
+          Path to a file to load cookies from (read-only). Either a JSON
+          array in the CDP/Puppeteer format, or a Netscape cookie file (the
+          cookies.txt format written by curl and wget). The format is
+          detected from the file's contents.
+          Defaults to no cookie loading.
+  --cookie-jar <PATH>
+          Path to a JSON file to save cookies to on exit (write-only).
+          Defaults to no cookie saving.
+  --cors-store-entry-limit <INT>
+          Maximum number of entries kept in the CorsStore. 0 means no limit.
+          Defaults to 1000.
+  --disable-features <FEATURE>
+          Disable a feature that is on by default. Can be passed multiple times.
+          Defaults to none disabled.
+          Allowed values:
+             cors        Skip CORS checks on fetch/XHR requests.
+  --experimental-features <FEATURE>
+          Enable an experimental, unstable feature. Can be passed multiple times.
+          Behavior may change or be removed without notice.
+          Defaults to none enabled.
+             animation     Fire animationstart, animationend and
+                           animationcancel for CSS animations, for pages
+                           that wait on them. Initial implementation can
+                           be CPU-heavy.
+             privatecache  Let the HTTP cache (--http-cache-dir) store
+                           responses with a Set-Cookie header, removing
+                           the header. The cache and the cookie store
+                           have different lifetimes and are shared
+                           differently, so a cached response without its
+                           Set-Cookie can make later requests fail.
+  --load-resources <RESOURCE>
+          Sub-resource to actually request. Can be passed multiple times.
+          Defaults to stylesheet for mcp and agent, and to none of them
+          otherwise. Passing it replaces the default.
+          Allowed values:
+             beacon      Send navigator.sendBeacon requests. Page navigation
+                         cancels inflight beacons.
+
+             iframe      When enabled, <iframe> elements are fully loaded.
+
+             image       <img> sources, so that load/error reflects the real
+                         HTTP status. Images are never decoded: only the
+                         first 16KB is read, for naturalWidth and
+                         naturalHeight (PNG, GIF, JPEG and WebP; 0 for
+                         other formats). Delays the window load event.
+
+             stylesheet  Fetch external <link rel=stylesheet> resources so
+                         their rules contribute to computed styles (and
+                         therefore to visibility checks like display,
+                         visibility, opacity, pointer-events).
+
+             worker      Enable loading dedicated and shared workers. When
+                         disabled, the Worker constructor still returns a
+                         Worker, but no script fetch is initiated and the
+                         Worker never runs.
+
+             none        Request none of them, overriding the default.
+  --http-cache-dir <PATH>
+          Directory used as a filesystem cache for network resources. Omitting
+          this disables caching.
+          Defaults to no caching.
+  --http-cache-entry-limit <INT>
+          Maximum number of entries kept in the HTTP cache. The limit is
+          soft: it is enforced at startup and when a browser session ends.
+          The cache can temporarily exceed it. 0 means no limit.
+          Defaults to 1000.
+  --http-connect-timeout <INT>
+          Time in ms to establish an HTTP connection before timing out. 0 means
+          never.
+          Defaults to 8000.
+  --http-curves <CURVES>
+          Colon-separated key exchange groups offered in the TLS handshake,
+          in preference order, e.g. "X25519:P-256:P-384". Passed to
+          libcurl's CURLOPT_SSL_EC_CURVES.
+  --http-debug
+          Enables libcurl verbose output. Output written directly to stderr
+          by licurl and does not follow the configured log format.
+          Defaults to off (not set).
+  --http-header <HEADER>
+          Extra custom header added to every outgoing HTTP request, including redirections,
+          in "Name: Value" form. Can be passed multiple times. The last one is used.
+          Note that if you add a custom header that has the same name as one of the
+          internal ones Lightpanda would use, your set header is always used instead of the
+          internal one. You should not replace internally set headers without knowing
+          perfectly well what you are doing.
+          Script set headers via CDP or JS can't override a CLI set header.
+  --http-max-concurrent <INT>
+          Maximum number of concurrent HTTP requests, shared by every
+          session.
+          Defaults to 40. For serve, defaults to 8 per
+          --cdp-max-connections with a min of 40 and a max of 256.
+  --http-max-host-open <INT>
+          Maximum open connections to a given host:port.
+          Defaults to 6.
+  --http-max-response-size <INT>
+          Limits the acceptable response size for any request
+          e.g. XHR, fetch, script loading.
+          Defaults to 1 GiB.
+  --http-nav-burst <INT>
+          Number of top-level navigations to an idle host allowed to
+          start without waiting for --http-nav-delay. After a burst,
+          navigations are spaced by --http-nav-delay again.
+          Defaults to 1.
+  --http-nav-delay <INT>
+          Minimum time in ms between two top-level navigations to the same
+          host (see --http-nav-burst). Disable by setting to 0.
+          Defaults to 0.
+  --http-proxy <URL>
+          HTTP proxy for all HTTP requests.
+          username:password may be included for basic auth.
+          Defaults to none.
+  --http-timeout <INT>
+          Maximum time in ms the transfer is allowed to complete. 0 means never.
+          Defaults to 15000.
+  --http-version <VERSION>
+          HTTP version to negotiate. "1.1" never offers HTTP/2. "auto"
+          picks the best available option.
+          Defaults to "auto".
+          Allowed values: "auto", "1.1".
+  --insecure-disable-tls-host-verification
+          Disables host verification on all HTTP requests.
+          Only set this if you understand and accept the risk.
+  --locale <TAG>
+          BCP 47 language tag driving navigator.language, the
+          Accept-Language header and the default locale of Intl and
+          toLocaleString. Defaults to en-US.
+  --log-filter <SCOPE>
+          Filter logs per scope, applied first-to-last. Can be passed multiple times.
+          "-X" (or bare "X") filters out a scope, "+X" filters it in, and
+          "all" targets every scope.
+          e.g. --log-filter http --log-filter unknown_prop
+          hides those two.
+          --log-filter -all --log-filter +cdp
+          hides everything except cdp.
+  --log-format <FORMAT>
+          The log format.
+          Defaults to logfmt.
+          Allowed values: "pretty", "logfmt".
+  --log-level <LEVEL>
+          The log level.
+          Defaults to warn.
+          Allowed values: "debug", "info", "warn", "error", "fatal".
+  --obey-robots
+          Fetches and obeys robots.txt of the target page.
+          Defaults to false.
+  --proxy-bearer-token <TOKEN>
+          Token sent for bearer authentication with the proxy:
+          Proxy-Authorization: Bearer <token>.
+  --render-font <PATH>
+          Font file (TrueType, OpenType or collection) used by the png and pdf
+          dumps, and by screenshots, for characters the bundled DejaVu fonts
+          lack, e.g. CJK. Can be passed multiple times; earlier files win.
+          e.g. --render-font NotoSansCJK-Regular.ttc
+  --robot-store-entry-limit <INT>
+          Maximum number of entries kept in the RobotStore. 0 means no limit.
+          Defaults to 1000.
+  --timezone <IANA>
+          Time zone used by Date and Intl, e.g. Europe/Paris or UTC.
+          Defaults to the host time zone.
+  --user-agent <STRING>
+          Override the User-Agent header entirely. Must not impersonate other
+          browsers; any value containing "Mozilla" is forbidden. The browser
+          still sends Sec-Ch-Ua. Incompatible with --user-agent-suffix.
+  --user-agent-suffix <STRING>
+          Suffix appended to the Lightpanda/X.Y User-Agent.
+  --v8-flags-unsafe <FLAGS>
+          Flags passed as-is to the V8 JavaScript engine, space-separated.
+          e.g. --v8-flags-unsafe "--expose-gc --stack-size 1000".
+          Unsupported escape hatch: V8 does not validate flags against the
+          prebuilt snapshot, so an incompatible flag can misbehave or
+          crash at any point.
+  --v8-gc-auto-min-mb <INT>
+          V8 heap size, in megabytes, below which V8 does not start a full
+          garbage collection on its own. When set to 0, V8 will base the
+          value on what survived the last GC. Higher values typically cost
+          more memory but less CPU.
+          Defaults to 32, 0 keeps the V8 default.
+  --v8-gc-request-min-mb <INT>
+          Heap size, in megabytes, below which cleanup events (e.g.
+          page teardown) do not notify V8 of memory pressure. Low numbers
+          typically cost more CPU but can help keep memory usage down.
+          Defaults to 1 (1MiB) in serve (CDP), mcp and agent mode.
+          V8 GC hints are disabled by default with fetch.
+  --v8-max-heap-mb <INT>
+          Maximum V8 heap size in megabytes, per browser instance. Values
+          below ~16 are clamped by V8 and all behave the same.
+          Defaults to the V8 default (based on available memory).
+  --watchdog-ms <INT>
+          Terminates JavaScript when the browser stalls — stays busy for
+          this long without returning to its network poll (e.g. a page
+          stuck in an endless script loop). In serve mode the CDP
+          connection is then closed. Unlike fetch's --terminate-ms, an idle
+          or normally-working page never trips this.
+          Defaults to [a very generous] 30000, disable by setting to 0.
+  --web-bot-auth-domain <DOMAIN>
+          Your domain, e.g. yourdomain.com.
+          Sends Signature-Agent: "https://<DOMAIN>". The key directory
+          is served at /.well-known/http-message-signatures-directory
+          on that origin.
+  --web-bot-auth-key-file <PATH>
+          Path to the Ed25519 private key PEM file.
+  --web-bot-auth-keyid <STRING>
+          The JWK thumbprint of your public key.
+  --ws-max-concurrent <INT>
+          Maximum number of concurrent WebSocket connections.
+          Defaults to 8.
+=== serve --help ===
+usage: lightpanda-x86_64-linux serve [OPTIONS] [COMMON_OPTIONS]
+
+Starts a WebSocket CDP server.
+
+options:
+  --advertise-host <HOST>
+          The host to advertise, e.g. in the /json/version response. Useful,
+          for example, when --host is 0.0.0.0. Every request, WebSocket
+          upgrades included, accepts this name as the Host header,
+          alongside IP literals and localhost.
+          Defaults to --host value.
+  --cdp-allow-timezone-override
+          Let the CDP command Emulation.setTimezoneOverride change the
+          time zone at runtime. The zone is one per process: an override
+          set on one connection is also seen by the others Without this flag
+          the command is accepted and ignored; see also --timezone.
+          Defaults to false.
+  --cdp-max-connections <INT>
+          Maximum number of simultaneous CDP connections.
+          Defaults to 16.
+  --cdp-max-http-message-size <INT>
+          Maximum allowed HTTP request size. Connections start with a small
+          read buffer and only grow as needed.
+          Defaults to 1048576 (1MB)
+  --cdp-max-message-size <INT>
+          Maximum allowed incoming websocket message size.
+          Defaults to 1048576 (1MB)
+  --cdp-max-pending-connections <INT>
+          Maximum pending connections in the accept queue.
+          Defaults to 128.
+  --cookie <PATH>
+          Path to a file to load cookies from (read-only). Either a JSON
+          array in the CDP/Puppeteer format, or a Netscape cookie file (the
+          cookies.txt format written by curl and wget). The format is
+          detected from the file's contents.
+          Defaults to no cookie loading.
+  --cookie-jar <PATH>
+          Path to a JSON file to save cookies to when a CDP browser context
+          closes (write-only). With several clients, the last to close wins.
+          Defaults to no cookie saving.
+  --disable-metrics
+          Disables the /metrics endpoint (Prometheus text format).
+          Defaults to false (the endpoint is exposed).
+  --host <HOST>
+          Host of the CDP server.
+          Defaults to "127.0.0.1".
+  --http-session-timeout <INT>
+          Seconds before an idle HTTP session times-out. Only meaningful
+          when connecting using the WebDriver protocol.
+          Defaults to 60, disable by setting to 0 (a session then lives
+          until the driver deletes it).
+  --port <INT>
+          Port of the CDP server.
+          Defaults to 9222.
+  --protocol <PROTOCOL>
+          Automation protocol to serve. Can be passed multiple times to
+          serve several on the same port.
+          Defaults to cdp.
+          Allowed values:
+              cdp        Chrome DevTools Protocol (WebSocket on /).
+              webdriver  WebDriver BiDi (WebSocket on /session) plus the
+                         classic WebDriver session endpoints.
+  --remote-allow-origins <ORIGIN>
+          Origin (e.g. http://localhost:3000) allowed in the Origin header
+          of CDP and BiDi WebSocket upgrades, or * to allow any. Can be
+          passed multiple times. Upgrades without an Origin header are
+          always accepted.
+          Defaults to none, rejecting any upgrade that sends an Origin.
+  --unix-socket <PATH>
+          Listen on this Unix-domain socket (mode 0600) instead of TCP.
+          Must be absolute. Cannot be combined with --host, --port or
+          --advertise-host.
+
+common options:
+  --adblock-lists <LIST>
+          EasyList-syntax filter files to load. Can be passed multiple times.
+          Requests a list blocks are failed before they leave; the URL,
+          resource type, party and $domain= of each one decide.
+          e.g. --adblock-lists easylist.txt --adblock-lists easyprivacy.txt
+  --block-cidrs <CIDR>
+          Additional CIDR ranges to block. Can be passed multiple times.
+          Prefix with '-' to allow (exempt from blocking).
+          e.g. --block-cidrs 10.0.0.0/8 --block-cidrs -10.0.0.42/32
+          Can be combined with --block-private-networks.
+  --block-urls <PATTERN>
+          URL patterns to block. Can be passed multiple times.
+          Patterns are matched case-insensitively against the full URL and '*'
+          is a wildcard.
+          e.g. --block-urls "*doubleclick*" --block-urls "*://*/*.png"
+  --block-private-networks
+          Block HTTP requests to private/internal IP addresses after DNS
+          resolution.
+          Defaults to false.
+  --ca-cert <PATH>
+          Load TLS root certificates from a PEM file. Can be passed
+          multiple times. When any --ca-cert or --ca-path is given, the
+          system trust store is replaced by these certificates.
+  --ca-path <PATH>
+          Load TLS root certificates from every file in a directory. Unlike
+          openssl, the directory does not need to be c_rehash'ed. Can be
+          passed multiple times. When any --ca-cert or --ca-path is given,
+          the system trust store is replaced by these certificates.
+  --cookie <PATH>
+          Path to a file to load cookies from (read-only). Either a JSON
+          array in the CDP/Puppeteer format, or a Netscape cookie file (the
+          cookies.txt format written by curl and wget). The format is
+          detected from the file's contents.
+          Defaults to no cookie loading.
+  --cookie-jar <PATH>
+          Path to a JSON file to save cookies to on exit (write-only).
+          Defaults to no cookie saving.
+  --cors-store-entry-limit <INT>
+          Maximum number of entries kept in the CorsStore. 0 means no limit.
+          Defaults to 1000.
+  --disable-features <FEATURE>
+          Disable a feature that is on by default. Can be passed multiple times.
+          Defaults to none disabled.
+          Allowed values:
+             cors        Skip CORS checks on fetch/XHR requests.
+  --experimental-features <FEATURE>
+          Enable an experimental, unstable feature. Can be passed multiple times.
+          Behavior may change or be removed without notice.
+          Defaults to none enabled.
+             animation     Fire animationstart, animationend and
+                           animationcancel for CSS animations, for pages
+                           that wait on them. Initial implementation can
+                           be CPU-heavy.
+             privatecache  Let the HTTP cache (--http-cache-dir) store
+                           responses with a Set-Cookie header, removing
+                           the header. The cache and the cookie store
+                           have different lifetimes and are shared
+                           differently, so a cached response without its
+                           Set-Cookie can make later requests fail.
+  --load-resources <RESOURCE>
+          Sub-resource to actually request. Can be passed multiple times.
+          Defaults to stylesheet for mcp and agent, and to none of them
+          otherwise. Passing it replaces the default.
+          Allowed values:
+             beacon      Send navigator.sendBeacon requests. Page navigation
+                         cancels inflight beacons.
+
+             iframe      When enabled, <iframe> elements are fully loaded.
+
+             image       <img> sources, so that load/error reflects the real
+                         HTTP status. Images are never decoded: only the
+                         first 16KB is read, for naturalWidth and
+                         naturalHeight (PNG, GIF, JPEG and WebP; 0 for
+                         other formats). Delays the window load event.
+
+             stylesheet  Fetch external <link rel=stylesheet> resources so
+                         their rules contribute to computed styles (and
+                         therefore to visibility checks like display,
+                         visibility, opacity, pointer-events).
+
+             worker      Enable loading dedicated and shared workers. When
+                         disabled, the Worker constructor still returns a
+                         Worker, but no script fetch is initiated and the
+                         Worker never runs.
+
+             none        Request none of them, overriding the default.
+  --http-cache-dir <PATH>
+          Directory used as a filesystem cache for network resources. Omitting
+          this disables caching.
+          Defaults to no caching.
+  --http-cache-entry-limit <INT>
+          Maximum number of entries kept in the HTTP cache. The limit is
+          soft: it is enforced at startup and when a browser session ends.
+          The cache can temporarily exceed it. 0 means no limit.
+          Defaults to 1000.
+  --http-connect-timeout <INT>
+          Time in ms to establish an HTTP connection before timing out. 0 means
+          never.
+          Defaults to 8000.
+  --http-curves <CURVES>
+          Colon-separated key exchange groups offered in the TLS handshake,
+          in preference order, e.g. "X25519:P-256:P-384". Passed to
+          libcurl's CURLOPT_SSL_EC_CURVES.
+  --http-debug
+          Enables libcurl verbose output. Output written directly to stderr
+          by licurl and does not follow the configured log format.
+          Defaults to off (not set).
+  --http-header <HEADER>
+          Extra custom header added to every outgoing HTTP request, including redirections,
+          in "Name: Value" form. Can be passed multiple times. The last one is used.
+          Note that if you add a custom header that has the same name as one of the
+          internal ones Lightpanda would use, your set header is always used instead of the
+          internal one. You should not replace internally set headers without knowing
+          perfectly well what you are doing.
+          Script set headers via CDP or JS can't override a CLI set header.
+  --http-max-concurrent <INT>
+          Maximum number of concurrent HTTP requests, shared by every
+          session.
+          Defaults to 40. For serve, defaults to 8 per
+          --cdp-max-connections with a min of 40 and a max of 256.
+  --http-max-host-open <INT>
+          Maximum open connections to a given host:port.
+          Defaults to 6.
+  --http-max-response-size <INT>
+          Limits the acceptable response size for any request
+          e.g. XHR, fetch, script loading.
+          Defaults to 1 GiB.
+  --http-nav-burst <INT>
+          Number of top-level navigations to an idle host allowed to
+          start without waiting for --http-nav-delay. After a burst,
+          navigations are spaced by --http-nav-delay again.
+          Defaults to 1.
+  --http-nav-delay <INT>
+          Minimum time in ms between two top-level navigations to the same
+          host (see --http-nav-burst). Disable by setting to 0.
+          Defaults to 0.
+  --http-proxy <URL>
+          HTTP proxy for all HTTP requests.
+          username:password may be included for basic auth.
+          Defaults to none.
+  --http-timeout <INT>
+          Maximum time in ms the transfer is allowed to complete. 0 means never.
+          Defaults to 15000.
+  --http-version <VERSION>
+          HTTP version to negotiate. "1.1" never offers HTTP/2. "auto"
+          picks the best available option.
+          Defaults to "auto".
+          Allowed values: "auto", "1.1".
+  --insecure-disable-tls-host-verification
+          Disables host verification on all HTTP requests.
+          Only set this if you understand and accept the risk.
+  --locale <TAG>
+          BCP 47 language tag driving navigator.language, the
+          Accept-Language header and the default locale of Intl and
+          toLocaleString. Defaults to en-US.
+  --log-filter <SCOPE>
+          Filter logs per scope, applied first-to-last. Can be passed multiple times.
+          "-X" (or bare "X") filters out a scope, "+X" filters it in, and
+          "all" targets every scope.
+          e.g. --log-filter http --log-filter unknown_prop
+          hides those two.
+          --log-filter -all --log-filter +cdp
+          hides everything except cdp.
+  --log-format <FORMAT>
+          The log format.
+          Defaults to logfmt.
+          Allowed values: "pretty", "logfmt".
+  --log-level <LEVEL>
+          The log level.
+          Defaults to warn.
+          Allowed values: "debug", "info", "warn", "error", "fatal".
+  --obey-robots
+          Fetches and obeys robots.txt of the target page.
+          Defaults to false.
+  --proxy-bearer-token <TOKEN>
+          Token sent for bearer authentication with the proxy:
+          Proxy-Authorization: Bearer <token>.
+  --render-font <PATH>
+          Font file (TrueType, OpenType or collection) used by the png and pdf
+          dumps, and by screenshots, for characters the bundled DejaVu fonts
+          lack, e.g. CJK. Can be passed multiple times; earlier files win.
+          e.g. --render-font NotoSansCJK-Regular.ttc
+  --robot-store-entry-limit <INT>
+          Maximum number of entries kept in the RobotStore. 0 means no limit.
+          Defaults to 1000.
+  --timezone <IANA>
+          Time zone used by Date and Intl, e.g. Europe/Paris or UTC.
+          Defaults to the host time zone.
+  --user-agent <STRING>
+          Override the User-Agent header entirely. Must not impersonate other
+          browsers; any value containing "Mozilla" is forbidden. The browser
+          still sends Sec-Ch-Ua. Incompatible with --user-agent-suffix.
+  --user-agent-suffix <STRING>
+          Suffix appended to the Lightpanda/X.Y User-Agent.
+  --v8-flags-unsafe <FLAGS>
+          Flags passed as-is to the V8 JavaScript engine, space-separated.
+          e.g. --v8-flags-unsafe "--expose-gc --stack-size 1000".
+          Unsupported escape hatch: V8 does not validate flags against the
+          prebuilt snapshot, so an incompatible flag can misbehave or
+          crash at any point.
+  --v8-gc-auto-min-mb <INT>
+          V8 heap size, in megabytes, below which V8 does not start a full
+          garbage collection on its own. When set to 0, V8 will base the
+          value on what survived the last GC. Higher values typically cost
+          more memory but less CPU.
+          Defaults to 32, 0 keeps the V8 default.
+  --v8-gc-request-min-mb <INT>
+          Heap size, in megabytes, below which cleanup events (e.g.
+          page teardown) do not notify V8 of memory pressure. Low numbers
+          typically cost more CPU but can help keep memory usage down.
+          Defaults to 1 (1MiB) in serve (CDP), mcp and agent mode.
+          V8 GC hints are disabled by default with fetch.
+  --v8-max-heap-mb <INT>
+          Maximum V8 heap size in megabytes, per browser instance. Values
+          below ~16 are clamped by V8 and all behave the same.
+          Defaults to the V8 default (based on available memory).
+  --watchdog-ms <INT>
+          Terminates JavaScript when the browser stalls — stays busy for
+          this long without returning to its network poll (e.g. a page
+          stuck in an endless script loop). In serve mode the CDP
+          connection is then closed. Unlike fetch's --terminate-ms, an idle
+          or normally-working page never trips this.
+          Defaults to [a very generous] 30000, disable by setting to 0.
+  --web-bot-auth-domain <DOMAIN>
+          Your domain, e.g. yourdomain.com.
+          Sends Signature-Agent: "https://<DOMAIN>". The key directory
+          is served at /.well-known/http-message-signatures-directory
+          on that origin.
+  --web-bot-auth-key-file <PATH>
+          Path to the Ed25519 private key PEM file.
+  --web-bot-auth-keyid <STRING>
+          The JWK thumbprint of your public key.
+  --ws-max-concurrent <INT>
+          Maximum number of concurrent WebSocket connections.
+          Defaults to 8.
+=== version --help ===
+usage:  lightpanda-x86_64-linux version [OPTIONS]
+
+Displays the version of lightpanda-x86_64-linux.
+
+options:
+  --check
+          Checks whether a newer release of lightpanda-x86_64-linux is available. When one is
+          found, prints the running version, the latest release, and how to
+          update.
+
+=== END ===
+EXIT_CODE=0

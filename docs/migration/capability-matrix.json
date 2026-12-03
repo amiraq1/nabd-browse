@@ -1,0 +1,309 @@
+{
+  "captured_phase": "phase-f",
+  "captured_at": "2026-12-03T12:40:00Z",
+  "engines": {
+    "chromium_baseline": "chrome-headless-shell 131.0.6778.85 (supplemental: /usr/bin/google-chrome 158.0.8127.88)",
+    "lightpanda_target": "lightpanda-x86_64-linux 1.0.6 (sha256:a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467)"
+  },
+  "capabilities": [
+    {
+      "id": "cdp_connect_handshake_version",
+      "capability": "CDP connect/handshake/version",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-c/03-lp-407-and-ws-facts.txt",
+        "docs/migration/evidence/phase-c/07-unit-and-lp-100cycles.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "Lightpanda --unix-socket RFC 6455 WS GET / + Browser.getVersion (Lightpanda/1.0) + per-adapter CapabilityCache verified (100 cycles, -race)."
+    },
+    {
+      "id": "target_management_flattened_sessions",
+      "capability": "Target management + flattened sessions",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-c/03-lp-407-and-ws-facts.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "Target.createTarget, attachToTarget(flatten:true), closeTarget, and omitted sessionId on browser-level calls verified live."
+    },
+    {
+      "id": "navigation_lifecycle_events",
+      "capability": "Navigation + lifecycle events",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "NavWaiter (frameNavigated + UnreachableURL + loadEventFired) resolved DEC-006 (10/10 CFT PASS); Lightpanda empty getNavigationHistory title handled via document.title Runtime.evaluate fallback (!HasNavigationTitle) and #fragment nav passes."
+    },
+    {
+      "id": "js_evaluation",
+      "capability": "JS evaluation",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "Runtime.evaluate, Runtime.callFunctionOn, Runtime.releaseObject PASS; RTCPeerConnection is undefined (LightpandaCanaryProber checks TCP canary directly)."
+    },
+    {
+      "id": "dom_snapshot",
+      "capability": "DOM snapshot",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "DOM.describeNode, resolveNode, getContentQuads, scrollIntoViewIfNeeded PASS; unsupported -32601 methods normalized via NormalizeCDPError."
+    },
+    {
+      "id": "accessibility_tree",
+      "capability": "Accessibility tree",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "Accessibility.enable + getFullAXTree, 51200B truncation, and InteractiveOnly verified live on Lightpanda."
+    },
+    {
+      "id": "click",
+      "capability": "Click",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "Click, obscured/disabled NOT_INTERACTABLE, approval gate, UNKNOWN_OUTCOME, and ResolveUnknownOutcome verified live on Lightpanda."
+    },
+    {
+      "id": "form_fill_select",
+      "capability": "Form fill + select",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "Fill, FillForm, password redaction, Select via Go API, and browser_select via MCP PASS live on Lightpanda."
+    },
+    {
+      "id": "keyboard",
+      "capability": "Keyboard",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt",
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt"
+      ],
+      "notes": "PressKey (Tab, Enter) on buttons and Arabic text inputs verified live across both engines."
+    },
+    {
+      "id": "scroll",
+      "capability": "Scroll",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt",
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt"
+      ],
+      "notes": "Scroll (page and listbox element ref) and MCP browser_scroll verified live on both engines."
+    },
+    {
+      "id": "mutation_observation",
+      "capability": "Mutation observation",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt",
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt"
+      ],
+      "notes": "waitDOMQuiet MutationObserver + setTimeout/async fetch/SPA history.pushState parity verified live across both engines."
+    },
+    {
+      "id": "network_events",
+      "capability": "Network events",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PARTIAL",
+      "evidence": [
+        "docs/migration/evidence/phase-a/08-chromium-cdp-runtime-trace-2.txt",
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt"
+      ],
+      "notes": "HTTP Network.* works; Lightpanda emitted 0 Network.webSocketCreated events on new WebSocket() (FetchGuard/proxy/netns enforce egress regardless)."
+    },
+    {
+      "id": "request_interception",
+      "capability": "Request interception",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "Fetch.enable, requestPaused, continueRequest, failRequest, SSRF, JS redirect, and meta-refresh blocking PASS on Lightpanda under netns."
+    },
+    {
+      "id": "proxy_enforcement",
+      "capability": "Proxy enforcement",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-c/03-lp-407-and-ws-facts.txt",
+        "docs/migration/evidence/phase-e/04-session-s3-drop.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-e/08-neg-ctrl-s2-proxy-ssrf.txt",
+        "docs/migration/evidence/phase-e/11-neg-ctrl-s3-proxy-keepalive.txt"
+      ],
+      "notes": "--http-proxy http://127.0.0.1:<port> + Linux netns bridge + poisoned proxy env stripping + mid-session proxy kill fail-closed (status=0 -> NavError) + DNS rebinding/pinning + negative controls PASS."
+    },
+    {
+      "id": "proxy_authentication",
+      "capability": "Proxy authentication",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-e/01-proxy-s2-s4.txt",
+        "docs/migration/evidence/phase-e/12-neg-ctrl-s4-proxy-auth-leak.txt",
+        "docs/migration/evidence/phase-e/13-neg-ctrl-s4-secret-leak.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt"
+      ],
+      "notes": "Live 407 -> Fetch.authRequired, wrong auth rejected 407, upstream Proxy-Authorization/Proxy-Connection stripped, upstream 407 -> 502, CONNECT blocked, zero credentials/secrets in argv/env/logs/MCP/audit + negative controls PASS."
+    },
+    {
+      "id": "websocket_egress_control",
+      "capability": "WebSocket egress control",
+      "required": true,
+      "chromium": "PARTIAL",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-e/06-neg-ctrl-s1-egress.txt"
+      ],
+      "notes": "Lightpanda live netns session blocked new WebSocket() (0 canary hits, 0 non-loopback sockets; unconfined negative control hit /ws); Network.webSocketCreated remains unemitted."
+    },
+    {
+      "id": "session_isolation",
+      "capability": "Session isolation (contexts, cookies, storage)",
+      "required": true,
+      "chromium": "PARTIAL",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-e/15-neg-ctrl-s6-shared-proc-leak.txt"
+      ],
+      "notes": "Concurrent & sequential cookie/localStorage isolation verified live, ProfileEphemeral dir cleanup, 10 SIGKILL crash recoveries + ctx cancel with 0 orphan PIDs/sockets, and shared-process negative control PASS."
+    },
+    {
+      "id": "persistent_profile",
+      "capability": "Persistent profile",
+      "required": true,
+      "chromium": "PARTIAL",
+      "lightpanda": "FAIL",
+      "evidence": [
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-a/04-lightpanda-help.txt"
+      ],
+      "notes": "Lightpanda 1.0.6 lacks --user-data-dir. Public API and MCP fail closed cleanly with POLICY_DENIED / UNSUPPORTED_ENGINE_CAPABILITY (0 spawned processes); evaluated for Gate G3 in Phase H."
+    },
+    {
+      "id": "shutdown_and_crash_detection",
+      "capability": "Graceful/forced shutdown + crash detection",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-c/07-unit-and-lp-100cycles.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt"
+      ],
+      "notes": "Process-group SIGTERM->SIGKILL, Done(), ErrCrashed, 100-cycle leak check, and 10 live SIGKILL crash recoveries PASS -race."
+    },
+    {
+      "id": "resource_monitoring",
+      "capability": "Resource monitoring",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-c/07-unit-and-lp-100cycles.txt",
+        "docs/migration/evidence/phase-e/18-phase-e-unit-vet-api.txt"
+      ],
+      "notes": "/proc/<pid> RSS/PSS tree monitor (stats_linux.go) implemented and verified under -race."
+    },
+    {
+      "id": "no_unintended_egress_telemetry",
+      "capability": "No unintended egress incl. telemetry",
+      "required": true,
+      "chromium": "PARTIAL",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-e/04-session-s3-drop.txt",
+        "docs/migration/evidence/phase-e/07-neg-ctrl-s1-telemetry-env.txt",
+        "docs/migration/evidence/phase-e/16-lp-security-s1-s7.txt",
+        "docs/migration/evidence/phase-e/06-neg-ctrl-s1-egress.txt"
+      ],
+      "notes": "LIGHTPANDA_DISABLE_TELEMETRY=true + --disable-metrics forced against false parent env, /proc/<pid>/net/{tcp,tcp6,udp,udp6} clean idle/active (0 UDP/external/wildcard), S1 fixture (fetch/XHR/img/script/link/form/EventSource/WS/302) = 0 canary hits + negative controls PASS."
+    },
+    {
+      "id": "unicode_arabic_rtl_fidelity",
+      "capability": "Unicode/Arabic/RTL fidelity",
+      "required": true,
+      "chromium": "PASS",
+      "lightpanda": "PASS",
+      "evidence": [
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt",
+        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+      ],
+      "notes": "Full RTL/tashkeel/mixed bidi/Arabic-Indic/ZWJ+ZWNJ/bidi-stripping/ZWJ-emoji/windows-1256/NameMaxRunes/UTF-8 SnapshotMaxBytes/Input.insertText parity PASS on both engines."
+    },
+    {
+      "id": "screenshot",
+      "capability": "Screenshot",
+      "required": false,
+      "evaluate": true,
+      "chromium": "PASS",
+      "lightpanda": "PARTIAL",
+      "evidence": [
+        "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt"
+      ],
+      "notes": "Lightpanda Page.captureScreenshot returns a valid 1920x1080 PNG (24748B vs Chromium 800x600 21211B) and enforces APPROVAL_REQUIRED across Go API and MCP; minimal styling chrome vs Chromium (PARTIAL)."
+    }
+  ]
+}

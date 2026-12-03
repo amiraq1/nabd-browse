@@ -1,0 +1,182 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_a_chromium_full.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:00:44Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== TestLiveE2E verbose ===
+=== RUN   TestLiveE2E
+=== RUN   TestLiveE2E/CanaryEgressIsolation
+=== RUN   TestLiveE2E/ArabicRTLAndBidiSanitization
+=== RUN   TestLiveE2E/FormFillAndPasswordRedaction
+=== RUN   TestLiveE2E/SensitiveActionApprovalGate
+=== RUN   TestLiveE2E/InjectionDefenseUntrustedData
+=== RUN   TestLiveE2E/BlockedDestinationsAndProductionSSRF
+=== RUN   TestLiveE2E/RedirectToPrivateBlocked
+=== RUN   TestLiveE2E/MetaRefreshToPrivateBlocked
+    live_e2e_test.go:623: Goto /meta-refresh-private.html unexpected err = UNKNOWN_OUTCOME (UNKNOWN_OUTCOME): navigation outcome unknown after dispatch
+=== RUN   TestLiveE2E/HugePageTruncationInteractiveAndMarkdown
+    live_e2e_test.go:641: Goto /huge-page.html failed: UNKNOWN_OUTCOME (UNKNOWN_OUTCOME): outcome of previous mutating action (goto) is unknown; mutating actions are locked
+=== RUN   TestLiveE2E/ObscuredAndDisabledNotInteractable
+    live_e2e_test.go:699: Goto /obscured-button.html failed: UNKNOWN_OUTCOME (UNKNOWN_OUTCOME): outcome of previous mutating action (goto) is unknown; mutating actions are locked
+--- FAIL: TestLiveE2E (19.55s)
+    --- PASS: TestLiveE2E/CanaryEgressIsolation (7.84s)
+    --- PASS: TestLiveE2E/ArabicRTLAndBidiSanitization (0.24s)
+    --- PASS: TestLiveE2E/FormFillAndPasswordRedaction (0.96s)
+    --- PASS: TestLiveE2E/SensitiveActionApprovalGate (0.34s)
+    --- PASS: TestLiveE2E/InjectionDefenseUntrustedData (0.43s)
+    --- PASS: TestLiveE2E/BlockedDestinationsAndProductionSSRF (0.52s)
+    --- PASS: TestLiveE2E/RedirectToPrivateBlocked (0.63s)
+    --- FAIL: TestLiveE2E/MetaRefreshToPrivateBlocked (0.10s)
+    --- FAIL: TestLiveE2E/HugePageTruncationInteractiveAndMarkdown (0.00s)
+    --- FAIL: TestLiveE2E/ObscuredAndDisabledNotInteractable (0.00s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/test	19.590s
+FAIL
+=== TestLiveE2E rc=1 ===
+=== internal/cdp + internal/egress full (non-short) ===
+=== RUN   TestArgsHardened
+--- PASS: TestArgsHardened (0.00s)
+=== RUN   TestArgsNoSandboxIsExplicit
+--- PASS: TestArgsNoSandboxIsExplicit (0.00s)
+=== RUN   TestArgsProbeNoProxy
+--- PASS: TestArgsProbeNoProxy (0.00s)
+=== RUN   TestArgsRequireLoopbackProxy
+--- PASS: TestArgsRequireLoopbackProxy (0.00s)
+=== RUN   TestArgsRejectOverrides
+--- PASS: TestArgsRejectOverrides (0.00s)
+=== RUN   TestArgsRejectOverridesCaseInsensitive
+--- PASS: TestArgsRejectOverridesCaseInsensitive (0.00s)
+=== RUN   TestCallRoundTripAndSession
+--- PASS: TestCallRoundTripAndSession (0.00s)
+=== RUN   TestConcurrentCallsOutOfOrder
+--- PASS: TestConcurrentCallsOutOfOrder (0.00s)
+=== RUN   TestProtocolErrorIsTyped
+--- PASS: TestProtocolErrorIsTyped (0.00s)
+=== RUN   TestEventsSubscribeUnsubscribeAndClose
+--- PASS: TestEventsSubscribeUnsubscribeAndClose (0.00s)
+=== RUN   TestSlowSubscriberDoesNotBlock
+--- PASS: TestSlowSubscriberDoesNotBlock (0.00s)
+=== RUN   TestContextTimeoutThenLateReplyIgnored
+--- PASS: TestContextTimeoutThenLateReplyIgnored (0.10s)
+=== RUN   TestDefaultTimeoutApplies
+--- PASS: TestDefaultTimeoutApplies (0.15s)
+=== RUN   TestRemoteEOFFailsPendingAndFutureCalls
+--- PASS: TestRemoteEOFFailsPendingAndFutureCalls (0.00s)
+=== RUN   TestCloseFailsPending
+--- PASS: TestCloseFailsPending (0.00s)
+=== RUN   TestOversizeInboundClosesConnection
+--- PASS: TestOversizeInboundClosesConnection (0.00s)
+=== RUN   TestLargeValidMessageAcrossBufferBoundary
+--- PASS: TestLargeValidMessageAcrossBufferBoundary (0.05s)
+=== RUN   TestMalformedJSONClosesWithProtocolError
+--- PASS: TestMalformedJSONClosesWithProtocolError (0.00s)
+=== RUN   TestPartialFrameAtEOF
+--- PASS: TestPartialFrameAtEOF (0.00s)
+=== RUN   TestEmptyFramesAndUnknownIDsIgnored
+--- PASS: TestEmptyFramesAndUnknownIDsIgnored (0.00s)
+=== RUN   TestOutboundOversizeIsRejectedWithoutClosing
+--- PASS: TestOutboundOversizeIsRejectedWithoutClosing (0.00s)
+=== RUN   TestWriteFailureClosesConnection
+--- PASS: TestWriteFailureClosesConnection (0.00s)
+=== RUN   TestWriteTimeoutWithDeadlineConn
+--- PASS: TestWriteTimeoutWithDeadlineConn (0.10s)
+=== RUN   TestWriteTimeoutWhenPeerNeverReads
+--- PASS: TestWriteTimeoutWhenPeerNeverReads (0.32s)
+=== RUN   TestLaunchNavigateEvalAndCleanup
+--- PASS: TestLaunchNavigateEvalAndCleanup (1.54s)
+=== RUN   TestEngineCrashIsDetected
+--- PASS: TestEngineCrashIsDetected (4.46s)
+=== RUN   TestStartFailureReportsStderrAndCleansUp
+--- PASS: TestStartFailureReportsStderrAndCleansUp (0.01s)
+=== RUN   TestNoTCPDebugPortOnLoopback
+    integration_test.go:287: positive control (via /proc/net/tcp): new listening ports = [/proc/net/tcp 0100007F:AA7B]
+    integration_test.go:313: pipe mode (via /proc/net/tcp): new listening ports = []
+--- PASS: TestNoTCPDebugPortOnLoopback (7.81s)
+=== RUN   TestIdleEngineBackgroundTraffic
+    integration_test.go:418: hardened engine, idle 20s: all hosts seen by proxy = [accounts.google.com(x2) clients2.google.com(x1) www.google.com(x3) www.gstatic.com(x2)]
+    integration_test.go:426: OPEN ISSUE: watched background hosts contacted despite the reduction flags: [accounts.google.com clients2.google.com www.google.com] (all hosts: [accounts.google.com(x2) clients2.google.com(x1) www.google.com(x3) www.gstatic.com(x2)])
+--- SKIP: TestIdleEngineBackgroundTraffic (20.67s)
+=== RUN   TestIdleEngineBackgroundTrafficControl
+    integration_test.go:435: set NABD_BG_CONTROL=1 to run the comparative control
+--- SKIP: TestIdleEngineBackgroundTrafficControl (0.00s)
+=== RUN   TestIdleEngineBackgroundTrafficExperiment
+    integration_test.go:466: set NABD_BG_EXTRA=--flag1;--flag2 to run the exploratory experiment
+--- SKIP: TestIdleEngineBackgroundTrafficExperiment (0.00s)
+=== RUN   TestStartCleansTempDirOnPipeFailure
+--- PASS: TestStartCleansTempDirOnPipeFailure (0.12s)
+=== RUN   TestCloseDoesNotKillAfterProcessExited
+--- PASS: TestCloseDoesNotKillAfterProcessExited (0.00s)
+=== RUN   TestNavigateTimeoutAndSanitizedErrors
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/no_deadline_uses_DefaultTimeout_and_strips_query
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/NavError_strips_query_and_credentials
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/dropped_load_event_wakes_Navigate_instead_of_hanging
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/Eval_exception_does_not_leak_raw_page_exception
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/F08_fragment_Navigate_with_frameId_and_empty_loaderId_returns_without_waiting
+=== RUN   TestNavigateTimeoutAndSanitizedErrors/F11_NewPage_closes_TargetID_when_attachToTarget_or_Page.enable_fails
+--- PASS: TestNavigateTimeoutAndSanitizedErrors (0.11s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/no_deadline_uses_DefaultTimeout_and_strips_query (0.10s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/NavError_strips_query_and_credentials (0.00s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/dropped_load_event_wakes_Navigate_instead_of_hanging (0.00s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/Eval_exception_does_not_leak_raw_page_exception (0.00s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/F08_fragment_Navigate_with_frameId_and_empty_loaderId_returns_without_waiting (0.00s)
+    --- PASS: TestNavigateTimeoutAndSanitizedErrors/F11_NewPage_closes_TargetID_when_attachToTarget_or_Page.enable_fails (0.00s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	36.497s
+=== RUN   TestBypassRequestedButUnavailableInProductionBuild
+--- PASS: TestBypassRequestedButUnavailableInProductionBuild (0.12s)
+=== RUN   TestReachableCanaryMeansUnenforced
+--- PASS: TestReachableCanaryMeansUnenforced (0.11s)
+=== RUN   TestUDPHitMeansUnenforced
+--- PASS: TestUDPHitMeansUnenforced (0.11s)
+=== RUN   TestVerdictComesFromCountersNotFromProberClaims
+--- PASS: TestVerdictComesFromCountersNotFromProberClaims (0.11s)
+=== RUN   TestNoHitsAndCompleteProbeMeansEnforced
+--- PASS: TestNoHitsAndCompleteProbeMeansEnforced (0.11s)
+=== RUN   TestInconclusiveProbeFailsClosed
+--- PASS: TestInconclusiveProbeFailsClosed (0.11s)
+=== RUN   TestNoProberFailsClosed
+--- PASS: TestNoProberFailsClosed (0.00s)
+=== RUN   TestProbeTimeoutFailsClosed
+--- PASS: TestProbeTimeoutFailsClosed (0.31s)
+=== RUN   TestCanarySelfTestFailureFailsClosed
+--- PASS: TestCanarySelfTestFailureFailsClosed (0.00s)
+=== RUN   TestSelfTestDoesNotCountAsProbeHits
+--- PASS: TestSelfTestDoesNotCountAsProbeHits (0.11s)
+=== RUN   TestCanariesAreClosedAfterCheck
+--- PASS: TestCanariesAreClosedAfterCheck (0.11s)
+=== RUN   TestBypassIsOffByDefault
+--- PASS: TestBypassIsOffByDefault (0.11s)
+=== RUN   TestBypassEnforcedResultNeverBypasses
+--- PASS: TestBypassEnforcedResultNeverBypasses (0.11s)
+=== RUN   TestParseNetnsArgsAndProxyAddr
+--- PASS: TestParseNetnsArgsAndProxyAddr (0.00s)
+=== RUN   TestForwardBridgeConnHalfClose
+--- PASS: TestForwardBridgeConnHalfClose (0.01s)
+=== RUN   TestF09ForwardChildSignalsAfterStartRaceFree
+--- PASS: TestF09ForwardChildSignalsAfterStartRaceFree (0.01s)
+=== RUN   TestNetnsFunctions
+    netns_test.go:19: Linux NetnsSupported = true
+--- PASS: TestNetnsFunctions (0.01s)
+=== RUN   TestChromeProberWithoutConfinementIsUnenforced
+    prober_integration_test.go:50: report: {Enforced:false Bypassed:false TCPHits:4 UDPHits:4 Reason:engine reached the canary directly (tcp=4 udp=4): egress is not enforced ProbeErr:<nil>}
+--- PASS: TestChromeProberWithoutConfinementIsUnenforced (7.75s)
+=== RUN   TestChromeProberUnderUnshareMatchesRealIsolation
+    prober_integration_test.go:78: net namespace outside=net:[4026531833] inside=net:[4026532221] => real isolation: true
+    prober_integration_test.go:83: report: {Enforced:false Bypassed:false TCPHits:0 UDPHits:0 Reason:probe was inconclusive (no canary hit, but the probe did not complete): probe engine did not start: cdp: engine did not answer Browser.getVersion: cdp: connection closed; stderr: [2430:2430:1202/200122.635453:ERROR:content/browser/zygote_host/zygote_host_impl_linux.cc:117] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.
+         ProbeErr:probe engine did not start: cdp: engine did not answer Browser.getVersion: cdp: connection closed; stderr: [2430:2430:1202/200122.635453:ERROR:content/browser/zygote_host/zygote_host_impl_linux.cc:117] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.
+        } err=EGRESS_UNENFORCED: probe was inconclusive (no canary hit, but the probe did not complete): probe engine did not start: cdp: engine did not answer Browser.getVersion: cdp: connection closed; stderr: [2430:2430:1202/200122.635453:ERROR:content/browser/zygote_host/zygote_host_impl_linux.cc:117] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.
+    prober_integration_test.go:86: real network namespace: the canary must be unreachable: rep={Enforced:false Bypassed:false TCPHits:0 UDPHits:0 Reason:probe was inconclusive (no canary hit, but the probe did not complete): probe engine did not start: cdp: engine did not answer Browser.getVersion: cdp: connection closed; stderr: [2430:2430:1202/200122.635453:ERROR:content/browser/zygote_host/zygote_host_impl_linux.cc:117] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.
+         ProbeErr:probe engine did not start: cdp: engine did not answer Browser.getVersion: cdp: connection closed; stderr: [2430:2430:1202/200122.635453:ERROR:content/browser/zygote_host/zygote_host_impl_linux.cc:117] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.
+        } err=EGRESS_UNENFORCED: probe was inconclusive (no canary hit, but the probe did not complete): probe engine did not start: cdp: engine did not answer Browser.getVersion: cdp: connection closed; stderr: [2430:2430:1202/200122.635453:ERROR:content/browser/zygote_host/zygote_host_impl_linux.cc:117] Running as root without --no-sandbox is not supported. See https://crbug.com/638180.
+--- FAIL: TestChromeProberUnderUnshareMatchesRealIsolation (1.15s)
+=== RUN   TestProbeOptionsClearsUserDataDirAndProxy
+--- PASS: TestProbeOptionsClearsUserDataDirAndProxy (0.00s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/internal/egress	10.406s
+FAIL
+=== full non-short rc=1 ===
+
+=== END ===
+EXIT_CODE=1

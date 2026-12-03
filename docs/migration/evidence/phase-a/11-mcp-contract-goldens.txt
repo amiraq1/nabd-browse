@@ -1,0 +1,24 @@
+COMMAND: go test -race -count=1 -v ./mcp
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:09:40Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== RUN   TestMCPContractGoldens
+--- PASS: TestMCPContractGoldens (0.06s)
+=== RUN   TestMCPToolsListAcceptanceRules
+--- PASS: TestMCPToolsListAcceptanceRules (0.01s)
+=== RUN   TestMCPStdioPipeLifecycleApprovalAndStaleRef
+--- PASS: TestMCPStdioPipeLifecycleApprovalAndStaleRef (0.02s)
+=== RUN   TestMCPDoesNotImportCDPSessionOrChromedp
+--- PASS: TestMCPDoesNotImportCDPSessionOrChromedp (0.01s)
+=== RUN   TestF03AndF04MCPSecretValidationAuditCloseAndSanitizedErrors
+--- PASS: TestF03AndF04MCPSecretValidationAuditCloseAndSanitizedErrors (0.04s)
+=== RUN   TestPhase2MCPInteractiveSnapshotAndExtractMarkdown
+--- PASS: TestPhase2MCPInteractiveSnapshotAndExtractMarkdown (0.01s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/mcp	1.160s
+
+=== END ===
+EXIT_CODE=0

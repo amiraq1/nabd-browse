@@ -1,0 +1,103 @@
+COMMAND: bash /mnt/c/Users/Aledari/.gemini/antigravity/brain/55889069-e38e-4d7e-9d95-03ef99b966c4/scratch/phase_a_cdp_trace.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:04:20Z
+GIT_SHA: 4b37a845513a9de7b75e3beadcd8513cb03165ca (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== Running internal/cdp + test/TestLiveE2E sequentially (-p 1) with cdp_tee ===
+=== RUN   TestLaunchNavigateEvalAndCleanup
+--- PASS: TestLaunchNavigateEvalAndCleanup (1.21s)
+=== RUN   TestEngineCrashIsDetected
+--- PASS: TestEngineCrashIsDetected (2.03s)
+=== RUN   TestNoTCPDebugPortOnLoopback
+    integration_test.go:287: positive control (via /proc/net/tcp): new listening ports = [/proc/net/tcp 0100007F:ACCB]
+    integration_test.go:313: pipe mode (via /proc/net/tcp): new listening ports = []
+--- PASS: TestNoTCPDebugPortOnLoopback (7.37s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	11.638s
+=== RUN   TestLiveE2E
+=== RUN   TestLiveE2E/CanaryEgressIsolation
+=== RUN   TestLiveE2E/ArabicRTLAndBidiSanitization
+=== RUN   TestLiveE2E/FormFillAndPasswordRedaction
+=== RUN   TestLiveE2E/SensitiveActionApprovalGate
+=== RUN   TestLiveE2E/InjectionDefenseUntrustedData
+    live_e2e_test.go:496: Extract failed: agent: read page info: cdp: Page.getNavigationHistory: -32000 Not attached to an active page
+=== RUN   TestLiveE2E/BlockedDestinationsAndProductionSSRF
+=== RUN   TestLiveE2E/RedirectToPrivateBlocked
+=== RUN   TestLiveE2E/MetaRefreshToPrivateBlocked
+=== RUN   TestLiveE2E/HugePageTruncationInteractiveAndMarkdown
+=== RUN   TestLiveE2E/ObscuredAndDisabledNotInteractable
+--- FAIL: TestLiveE2E (29.81s)
+    --- PASS: TestLiveE2E/CanaryEgressIsolation (9.57s)
+    --- PASS: TestLiveE2E/ArabicRTLAndBidiSanitization (0.51s)
+    --- PASS: TestLiveE2E/FormFillAndPasswordRedaction (1.17s)
+    --- PASS: TestLiveE2E/SensitiveActionApprovalGate (0.18s)
+    --- FAIL: TestLiveE2E/InjectionDefenseUntrustedData (0.07s)
+    --- PASS: TestLiveE2E/BlockedDestinationsAndProductionSSRF (0.24s)
+    --- PASS: TestLiveE2E/RedirectToPrivateBlocked (0.21s)
+    --- PASS: TestLiveE2E/MetaRefreshToPrivateBlocked (0.44s)
+    --- PASS: TestLiveE2E/HugePageTruncationInteractiveAndMarkdown (2.45s)
+    --- PASS: TestLiveE2E/ObscuredAndDisabledNotInteractable (0.24s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/test	29.869s
+FAIL
+rc_cdp=0 rc_e2e=1
+=== Distinct CDP Commands & Events (runtime trace) ===
+Total frames traced: 812
+
+[Commands sent Client -> Browser]
+     81  DOM.describeNode
+     41  Page.getNavigationHistory
+     17  Page.navigate
+     14  Runtime.callFunctionOn
+     13  Accessibility.enable
+     13  Accessibility.getFullAXTree
+     12  Fetch.continueRequest
+     10  DOM.getContentQuads
+     10  DOM.resolveNode
+     10  DOM.scrollIntoViewIfNeeded
+     10  Runtime.releaseObject
+      9  Runtime.evaluate
+      8  Page.enable
+      8  Target.attachToTarget
+      8  Target.createTarget
+      6  Browser.getVersion
+      5  Browser.close
+      4  DOM.focus
+      4  Input.insertText
+      3  Input.dispatchMouseEvent
+      2  Fetch.failRequest
+      1  Fetch.continueWithAuth
+      1  Fetch.enable
+      1  Network.enable
+
+[Events received Browser -> Client]
+     24  Page.frameStoppedLoading
+     23  Page.frameStartedLoading
+     19  Page.frameNavigated
+     16  Page.domContentEventFired
+     16  Page.loadEventFired
+     14  Fetch.requestPaused
+     14  Network.requestWillBeSent
+     13  Network.policyUpdated
+     12  Network.requestWillBeSentExtraInfo
+     12  Network.responseReceivedExtraInfo
+     11  Network.loadingFinished
+     11  Network.responseReceived
+     10  Network.dataReceived
+      8  Accessibility.loadComplete
+      8  Target.attachedToTarget
+      7  Target.detachedFromTarget
+      3  Page.frameClearedScheduledNavigation
+      3  Page.frameRequestedNavigation
+      3  Page.frameScheduledNavigation
+      2  Network.loadingFailed
+      1  Fetch.authRequired
+      1  Page.navigatedWithinDocument
+
+[Error codes received Browser -> Client]
+      3  code=-32000
+
+=== END ===
+EXIT_CODE=1

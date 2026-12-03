@@ -1,0 +1,25 @@
+COMMAND: go test -race -count=1 -v -run TestLightpandaLiveCDPAudit ./internal/session
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-02T17:52:54Z
+GIT_SHA: 7de8b551ce58e66de5f4cc781fd49c3964ae91dc (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== RUN   TestLightpandaLiveCDPAudit
+    lightpanda_cdp_audit_test.go:100: 1. JS globals: val=map[hasFetch:function hasRTC:undefined hasWS:function] exc=
+    lightpanda_cdp_audit_test.go:107: 2a. Page.getNavigationHistory: map[currentIndex:0 entries:[map[id:1 title: transitionType:other url:http://e2e.test/rtl-arabic.html userTypedURL:http://e2e.test/rtl-arabic.html]]]
+    lightpanda_cdp_audit_test.go:113: 2b. Runtime doc info: map[dir:rtl h1:نموذج التسجيل title:نموذج التسجيل — اختبار RTL]
+    lightpanda_cdp_audit_test.go:117: 2c. Fragment navigate response: map[frameId:FID-0000000001 loaderId:LID-0000000003]
+    lightpanda_cdp_audit_test.go:141: 3. Screenshot PNG: bytes=25610 decErr=<nil> pngErr=<nil> bounds=(0,0)-(1920,1080) nonWhiteSampled=501
+    lightpanda_cdp_audit_test.go:156: 4a. obscured-button AX nodes=41
+    lightpanda_cdp_audit_test.go:182: 4b. button name=Show Details backendID=18 quads=map[quads:[[40 56 150.88 56 150.88 76 40 76]]](err=<nil>) hit=map[result:map[type:object value:map[disabled:false display:block h:20 id:obscured-btn pe:auto same:false topHitID:overlay w:110.88]]]
+    lightpanda_cdp_audit_test.go:182: 4b. button name=Disabled Action backendID=36 quads=map[quads:[[24 112 163.68 112 163.68 132 24 132]]](err=<nil>) hit=map[result:map[type:object value:map[disabled:true display:block h:20 id:disabled-btn pe:auto same:true topHitID:disabled-btn w:139.68]]]
+    lightpanda_cdp_audit_test.go:182: 4b. button name=Aria Disabled Action backendID=38 quads=map[quads:[[163.68 112 347.03999999999996 112 347.03999999999996 132 163.68 132]]](err=<nil>) hit=map[result:map[type:object value:map[disabled:false display:block h:20 id:aria-disabled-btn pe:auto same:true topHitID:aria-disabled-btn w:183.35999999999999]]]
+    lightpanda_cdp_audit_test.go:194: 5. SSRF metadata Page.navigate result=map[frameId:FID-0000000001 loaderId:LID-0000000005] err=<nil> blocked=[GET 169.254.169.254 (169.254.169.254 -> metadata 169.254.169.254/32)]
+    lightpanda_cdp_audit_test.go:213: 7. WebSocket test: js=created Network.webSocketCreated=0 proxyDecisions=[GET e2e.test allowed=true (test origin handler); GET e2e.test allowed=true (test origin handler); GET e2e.test allowed=true (test origin handler); GET 169.254.169.254 allowed=false (169.254.169.254 -> metadata 169.254.169.254/32)]
+--- PASS: TestLightpandaLiveCDPAudit (1.83s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/session	2.870s
+
+=== END ===
+EXIT_CODE=0

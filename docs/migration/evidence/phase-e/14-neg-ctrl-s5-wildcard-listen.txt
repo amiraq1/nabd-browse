@@ -1,0 +1,16 @@
+COMMAND: env NABD_LIGHTPANDA=/mnt/c/Users/Aledari/nabd-browse/.nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux NABD_NEG_CTRL=S5 go test -v -count=1 ./test -run TestSecurityS5CDPEndpointHygieneAndMetricsDisabled
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-03T12:00:23Z
+GIT_SHA: ad4a906584db54a1bbd820d0cfa2cbfd11a81ba6 (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== RUN   TestSecurityS5CDPEndpointHygieneAndMetricsDisabled
+    security_lightpanda_test.go:742: NEG-CTRL-S5-wildcard: wildcard TCP listener exposed (tcp):    0: 00000000:81E3 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 15602 1 0000000000000000 100 0 0 10 0                     
+--- FAIL: TestSecurityS5CDPEndpointHygieneAndMetricsDisabled (0.18s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/test	0.190s
+FAIL
+
+=== END ===
+EXIT_CODE=1
