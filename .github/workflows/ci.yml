@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -95,15 +96,97 @@ jobs:
           fi
           unshare -Urn --kill-child -- true
 
-      - name: Run live chrome-headless-shell E2E tests (fail on skip)
+      - name: Run live chrome-headless-shell E2E & Chromium parity tests (fail on skip)
         run: |
           set -o pipefail
-          go test -race -count=1 -v -run TestLiveE2E ./... | tee /tmp/live-e2e.log
-          if grep -q -- "--- SKIP: TestLiveE2E" /tmp/live-e2e.log; then
-            echo "ERROR: TestLiveE2E was skipped on Linux CI"
+          go test -race -count=1 -v -run 'TestLiveE2E|TestParity.*/chromium' ./test | tee /tmp/live-e2e.log
+          if grep -q -- "--- SKIP:" /tmp/live-e2e.log; then
+            echo "ERROR: Chromium live/parity test was skipped on Linux CI"
             exit 1
           fi
           if ! grep -q -- "--- PASS: TestLiveE2E" /tmp/live-e2e.log; then
             echo "ERROR: TestLiveE2E did not report PASS"
             exit 1
           fi
+
+  live-lightpanda-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Cache Lightpanda binary (v1.0.6)
+        id: lp-cache
+        uses: actions/cache@v4
+        with:
+          path: .nabd-browse/cache/lightpanda/1.0.6
+          key: lightpanda-linux-amd64-1.0.6-a9bff4c0
+
+      - name: Install and verify pinned Lightpanda binary (SHA-256)
+        run: |
+          LP_DIR=".nabd-browse/cache/lightpanda/1.0.6"
+          LP_BIN="${LP_DIR}/lightpanda-x86_64-linux"
+          LP_SHA256="a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467"
+          mkdir -p "${LP_DIR}"
+          if [ ! -f "${LP_BIN}" ] || ! echo "${LP_SHA256}  ${LP_BIN}" | sha256sum -c -; then
+            curl -fsSL "https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-x86_64-linux" -o "${LP_BIN}"
+            echo "${LP_SHA256}  ${LP_BIN}" | sha256sum -c -
+          fi
+          chmod +x "${LP_BIN}"
+          echo "NABD_LIGHTPANDA=${PWD}/${LP_BIN}" >> "${GITHUB_ENV}"
+          echo "LIGHTPANDA_DISABLE_TELEMETRY=true" >> "${GITHUB_ENV}"
+
+      - name: Check and verify unprivileged user/network namespace support
+        run: |
+          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          unshare -Urn --kill-child -- true
+
+      - name: Run live Lightpanda E2E, S1-S7 security gates, and Lightpanda parity suite (fail on skip)
+        run: |
+          set -o pipefail
+          go test -race -count=1 -v ./internal/engine ./internal/session -run 'Test.*Lightpanda|TestNetnsProxyBridgeWithoutPipeFDs|TestSecurity' | tee /tmp/lp-pkg.log
+          go test -race -count=1 -v ./test -run 'TestLiveLightpanda|TestSecurityS|TestParity.*/lightpanda' | tee /tmp/lp-live.log
+          if grep -q -- "--- SKIP:" /tmp/lp-pkg.log /tmp/lp-live.log; then
+            echo "ERROR: Lightpanda test unexpectedly skipped on Linux CI"
+            exit 1
+          fi
+          if ! grep -q -- "--- PASS: TestSecurityS1LightpandaEgressAndTelemetrySockets" /tmp/lp-live.log; then
+            echo "ERROR: Security gate S1 did not report PASS"
+            exit 1
+          fi
+
+  benchmark-linux:
+    if: github.event_name == 'workflow_dispatch'
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Prepare Chromium & Lightpanda binaries and run reproducible benchmarks
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl unzip libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 \
+            libdrm2 libdbus-1-3 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+            libgbm1 libpango-1.0-0 libcairo2 libasound2t64 libxshmfence1 libexpat1
+          CFT_VERSION="131.0.6778.85"
+          mkdir -p .nabd-browse/cache/chrome-headless-shell/${CFT_VERSION} .nabd-browse/cache/lightpanda/1.0.6
+          curl -fsSL "https://storage.googleapis.com/chrome-for-testing-public/${CFT_VERSION}/linux64/chrome-headless-shell-linux64.zip" -o /tmp/cft.zip
+          unzip -q /tmp/cft.zip -d .nabd-browse/cache/chrome-headless-shell/${CFT_VERSION}
+          chmod +x .nabd-browse/cache/chrome-headless-shell/${CFT_VERSION}/chrome-headless-shell-linux64/chrome-headless-shell
+          LP_BIN=".nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux"
+          curl -fsSL "https://github.com/lightpanda-io/browser/releases/download/1.0.6/lightpanda-x86_64-linux" -o "${LP_BIN}"
+          echo "a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467  ${LP_BIN}" | sha256sum -c -
+          chmod +x "${LP_BIN}"
+          if [ "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = "1" ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          bash scripts/bench.sh

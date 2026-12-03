@@ -42,7 +42,8 @@ description: Safe headless browser control via nbrowse CLI and MCP stdio using s
 - Standalone `nbrowse mcp` stdio runs without an out-of-band human `Approver` (MCP Elicitation is not implemented): `APPROVAL_REQUIRED` actions remain blocked in `interactive-approval` unless a host embeds `mcp.NewManagedBackendWithConfig` with `OnSessionOpen`, or the operator runs `nbrowse mcp --default-mode read-only`.
 
 ## Platform & Egress Boundaries
-- **Linux** is the full runtime target (pipe CDP, netns egress isolation, Unix daemon IPC, `/dev/tty` challenges).
+- **Engine Selection (`NABD_BROWSER_ENGINE`):** Defaults to `chromium` (`chrome-headless-shell`). On `linux/amd64`, Lightpanda `v1.0.6` is supported opt-in (`NABD_BROWSER_ENGINE=lightpanda`, `NABD_LIGHTPANDA=/path/to/lightpanda`, ephemeral profiles only — persistent profiles fail closed with `POLICY_DENIED / UNSUPPORTED_ENGINE_CAPABILITY`). `auto` prefers the default engine and falls back only at session start with diagnostics.
+- **Linux** is the full runtime target (pipe/ws-unix CDP, netns egress isolation, Unix daemon IPC, `/dev/tty` challenges).
 - **Windows:** Go API (`WithFakeBackend` / audit), `nbrowse mcp` JSON-RPC framing, `nbrowse doctor`, `nbrowse audit verify`, and `nbrowse skill` work locally, but CLI daemon/IPC, `/dev/tty` approval, `netns` egress isolation, and live `cdp.Launch` (`--remote-debugging-pipe` only, no TCP port fallback) are unsupported on Windows.
 - **`DevBypassEgress`:** Only takes effect when compiled with `-tags nbrowse_dev_bypass` AND explicitly setting `DevBypassEgress: true` for local dev/PRoot testing; default production binaries stay fail-closed (`EGRESS_UNENFORCED`).
 - **`replay` / `--debug`:** `nbrowse replay` and `--debug` log retention are not implemented in this release.

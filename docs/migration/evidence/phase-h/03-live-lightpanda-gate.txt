@@ -1,0 +1,92 @@
+COMMAND: bash /tmp/ph_03.sh
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-03T12:59:43Z
+GIT_SHA: aa88efa375111c8d28930daccef988aa1fda5001 (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+/mnt/c/Users/Aledari/nabd-browse/.nabd-browse/cache/lightpanda/1.0.6/lightpanda-x86_64-linux: OK
+=== RUN   TestLightpandaLive100CyclesNoLeaks
+--- PASS: TestLightpandaLive100CyclesNoLeaks (7.14s)
+=== RUN   TestLightpandaLiveCrashDetectionEnvPoisoningAndConnLimit
+--- PASS: TestLightpandaLiveCrashDetectionEnvPoisoningAndConnLimit (0.33s)
+=== RUN   TestValidateLightpandaBinaryChecksArchInterpAndPerms
+--- PASS: TestValidateLightpandaBinaryChecksArchInterpAndPerms (0.00s)
+=== RUN   TestBuildLightpandaArgsStrictSecurityPolicy
+--- PASS: TestBuildLightpandaArgsStrictSecurityPolicy (0.00s)
+=== RUN   TestBuildLightpandaEnvAllowlistAndTelemetryForced
+--- PASS: TestBuildLightpandaEnvAllowlistAndTelemetryForced (0.01s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/engine	8.542s
+=== RUN   TestLightpandaLiveCDPAudit
+    lightpanda_cdp_audit_test.go:102: 1. JS globals: val=map[hasFetch:function hasRTC:undefined hasWS:function] exc=
+    lightpanda_cdp_audit_test.go:109: 2a. Page.getNavigationHistory: map[currentIndex:0 entries:[map[id:1 title: transitionType:other url:http://e2e.test/rtl-arabic.html userTypedURL:http://e2e.test/rtl-arabic.html]]]
+    lightpanda_cdp_audit_test.go:115: 2b. Runtime doc info: map[dir:rtl h1:نموذج التسجيل title:نموذج التسجيل — اختبار RTL]
+    lightpanda_cdp_audit_test.go:133: 2c. Fragment navigate response: map[frameId:FID-0000000001 loaderId:LID-0000000003] loadEventFired=true navigatedWithinDoc=false
+    lightpanda_cdp_audit_test.go:157: 3. Screenshot PNG: bytes=25610 decErr=<nil> pngErr=<nil> bounds=(0,0)-(1920,1080) nonWhiteSampled=501
+    lightpanda_cdp_audit_test.go:172: 4a. obscured-button AX nodes=41
+    lightpanda_cdp_audit_test.go:198: 4b. button name=Show Details backendID=18 quads=map[quads:[[40 56 150.88 56 150.88 76 40 76]]](err=<nil>) hit=map[result:map[type:object value:map[disabled:false display:block h:20 id:obscured-btn pe:auto same:false topHitID:overlay w:110.88]]]
+    lightpanda_cdp_audit_test.go:198: 4b. button name=Disabled Action backendID=36 quads=map[quads:[[24 112 163.68 112 163.68 132 24 132]]](err=<nil>) hit=map[result:map[type:object value:map[disabled:true display:block h:20 id:disabled-btn pe:auto same:true topHitID:disabled-btn w:139.68]]]
+    lightpanda_cdp_audit_test.go:198: 4b. button name=Aria Disabled Action backendID=38 quads=map[quads:[[163.68 112 347.03999999999996 112 347.03999999999996 132 163.68 132]]](err=<nil>) hit=map[result:map[type:object value:map[disabled:false display:block h:20 id:aria-disabled-btn pe:auto same:true topHitID:aria-disabled-btn w:183.35999999999999]]]
+    lightpanda_cdp_audit_test.go:210: 5. SSRF metadata Page.navigate result=map[frameId:FID-0000000001 loaderId:LID-0000000005] err=<nil> blocked=[GET 169.254.169.254 (169.254.169.254 -> metadata 169.254.169.254/32)]
+    lightpanda_cdp_audit_test.go:248: 7. WebSocket canary test: js=created wsCanaryDirectHits=0 Network.webSocketCreated=0 proxyDecisions=[GET e2e.test allowed=true (test origin handler); GET e2e.test allowed=true (test origin handler); GET e2e.test allowed=true (test origin handler); GET 169.254.169.254 allowed=false (169.254.169.254 -> metadata 169.254.169.254/32)]
+--- PASS: TestLightpandaLiveCDPAudit (2.72s)
+=== RUN   TestSecurityS3LightpandaMidSessionProxyKillAndProcTelemetry
+--- PASS: TestSecurityS3LightpandaMidSessionProxyKillAndProcTelemetry (1.86s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/session	5.629s
+=== RUN   TestSecurityProxyS4AuthStrippingAndUpstream407Rewrite
+--- PASS: TestSecurityProxyS4AuthStrippingAndUpstream407Rewrite (0.02s)
+=== RUN   TestSecurityProxyS2SSRFAndDNSRebinding
+--- PASS: TestSecurityProxyS2SSRFAndDNSRebinding (0.03s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	1.076s
+=== RUN   TestLiveLightpandaE2E
+=== RUN   TestLiveLightpandaE2E/ArabicRTLTitleAndBidi
+=== RUN   TestLiveLightpandaE2E/FormFillSelectScrollFragmentAndPassword
+=== RUN   TestLiveLightpandaE2E/SensitiveApprovalAndSubsequentNavCorrelation
+=== RUN   TestLiveLightpandaE2E/SSRFAndRedirectsBlocked
+=== RUN   TestLiveLightpandaE2E/HugePageInteractiveMarkdownAndObscuredSelect
+--- PASS: TestLiveLightpandaE2E (4.47s)
+    --- PASS: TestLiveLightpandaE2E/ArabicRTLTitleAndBidi (0.17s)
+    --- PASS: TestLiveLightpandaE2E/FormFillSelectScrollFragmentAndPassword (1.00s)
+    --- PASS: TestLiveLightpandaE2E/SensitiveApprovalAndSubsequentNavCorrelation (0.08s)
+    --- PASS: TestLiveLightpandaE2E/SSRFAndRedirectsBlocked (0.32s)
+    --- PASS: TestLiveLightpandaE2E/HugePageInteractiveMarkdownAndObscuredSelect (0.49s)
+=== RUN   TestLiveLightpandaMCPSelectAndUnknownOutcome
+--- PASS: TestLiveLightpandaMCPSelectAndUnknownOutcome (3.83s)
+=== RUN   TestParityPublicGoAPI
+=== RUN   TestParityPublicGoAPI/lightpanda
+    parity_and_arabic_test.go:462: [lightpanda] Screenshot: bytes=24748 dimensions=1920x1080
+    parity_and_arabic_test.go:591: [lightpanda] Iframe AX observation: nodes=3 hasChildBtn=false hasIframeNode=true hasChildText=false
+--- PASS: TestParityPublicGoAPI (4.10s)
+    --- PASS: TestParityPublicGoAPI/lightpanda (4.09s)
+=== RUN   TestParityMCPContractsBothEngines
+=== RUN   TestParityMCPContractsBothEngines/lightpanda
+--- PASS: TestParityMCPContractsBothEngines (3.30s)
+    --- PASS: TestParityMCPContractsBothEngines/lightpanda (3.28s)
+=== RUN   TestParityArabicAndI18nMatrix
+=== RUN   TestParityArabicAndI18nMatrix/lightpanda
+    parity_and_arabic_test.go:1220: [lightpanda] windows-1256 decoding: exactMatch=true title="مرحبا بكم في مصر" validUTF8=true
+    parity_and_arabic_test.go:1255: [lightpanda] huge Arabic truncation: nodes=22 omitted=220 jsonBytes=3061 validUTF8=true
+--- PASS: TestParityArabicAndI18nMatrix (2.67s)
+    --- PASS: TestParityArabicAndI18nMatrix/lightpanda (2.66s)
+=== RUN   TestSecurityS1LightpandaEgressAndTelemetrySockets
+--- PASS: TestSecurityS1LightpandaEgressAndTelemetrySockets (1.14s)
+=== RUN   TestSecurityS2LightpandaSSRFVectors
+--- PASS: TestSecurityS2LightpandaSSRFVectors (1.34s)
+=== RUN   TestSecurityS3EnvPoisoningAndProberFailClosed
+--- PASS: TestSecurityS3EnvPoisoningAndProberFailClosed (2.00s)
+=== RUN   TestSecurityS4CredentialHygieneAndSecretRedaction
+--- PASS: TestSecurityS4CredentialHygieneAndSecretRedaction (1.18s)
+=== RUN   TestSecurityS5CDPEndpointHygieneAndMetricsDisabled
+--- PASS: TestSecurityS5CDPEndpointHygieneAndMetricsDisabled (1.25s)
+=== RUN   TestSecurityS6SessionIsolationAndCrashCleanup
+--- PASS: TestSecurityS6SessionIsolationAndCrashCleanup (15.88s)
+=== RUN   TestSecurityS7AuditApprovalRedactionAndAllUnknownOutcomePaths
+--- PASS: TestSecurityS7AuditApprovalRedactionAndAllUnknownOutcomePaths (4.17s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/test	46.358s
+
+=== END ===
+EXIT_CODE=0
