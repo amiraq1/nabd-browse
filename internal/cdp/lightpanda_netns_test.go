@@ -171,11 +171,18 @@ func TestLightpandaNetnsC2(t *testing.T) {
 	if got := canaryHits.Load() - before; got != 0 {
 		t.Fatalf("engine reached a host address directly from the namespace: %d hits", got)
 	}
-	// Prove the canary was live: the test process itself can reach it.
-	if c, derr := net.DialTimeout("tcp", net.JoinHostPort(hostIP, itoa(canaryPort)), 2*time.Second); derr != nil {
+	// Prove the canary was live: the test process itself can reach it. The accept
+	// is asynchronous, so wait for this connection to be counted before taking
+	// the next baseline; otherwise the positive control itself is attributed to
+	// the loopback attempt below.
+	ctrlBefore := canaryHits.Load()
+	c, derr := net.DialTimeout("tcp", net.JoinHostPort(hostIP, itoa(canaryPort)), 2*time.Second)
+	if derr != nil {
 		t.Fatalf("canary positive control failed (host cannot reach its own canary): %v", derr)
-	} else {
-		c.Close()
+	}
+	c.Close()
+	if !waitFor(t, 2*time.Second, func() bool { return canaryHits.Load() > ctrlBefore }) {
+		t.Fatalf("canary did not count the positive-control connection; canaryHits=%d", canaryHits.Load())
 	}
 
 	// Private destination policy still applies through the bridge.

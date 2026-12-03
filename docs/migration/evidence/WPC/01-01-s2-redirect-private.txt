@@ -1,0 +1,17 @@
+# evidence: WPC/01-s2-redirect-private
+COMMAND: go test ./internal/cdp/ -run TestLightpandaS2RedirectToPrivateDenied -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T06:31:23Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaS2RedirectToPrivateDenied
+    lightpanda_lifecycle_test.go:174: /meta-private denied by proxy: host=127.0.0.1 reason="127.0.0.1 -> v4 127.0.0.0/8"
+    lightpanda_lifecycle_test.go:174: /js-private denied by proxy: host=127.0.0.1 reason="127.0.0.1 -> v4 127.0.0.0/8"
+    lightpanda_lifecycle_test.go:174: /js-decimal-private denied by proxy: host=127.0.0.1 reason="127.0.0.1 -> v4 127.0.0.0/8"
+--- PASS: TestLightpandaS2RedirectToPrivateDenied (4.74s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	4.756s
+----- end output -----
+EXIT_CODE=0
