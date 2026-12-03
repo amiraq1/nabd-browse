@@ -1,0 +1,38 @@
+COMMAND: env NABD_PARITY_REQUIRE_BOTH=1 go test -race -v ./test -run TestParity
+CWD: /mnt/c/Users/Aledari/nabd-browse
+UTC_TIME: 2026-12-03T12:36:24Z
+GIT_SHA: b55acfcce7fe79ecef9cf64f43de0a1e1169954d (dirty)
+GO_VERSION: go version go1.27.0 linux/amd64
+UNAME: Linux DESKTOP-F2ITPS7 6.18.58.1-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Tue Oct 27 00:24:11 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux
+=== OUTPUT ===
+=== RUN   TestParityPublicGoAPI
+=== RUN   TestParityPublicGoAPI/chromium
+    parity_and_arabic_test.go:462: [chromium] Screenshot: bytes=21211 dimensions=800x600
+    parity_and_arabic_test.go:591: [chromium] Iframe AX observation: nodes=3 hasChildBtn=false hasIframeNode=true hasChildText=false
+=== RUN   TestParityPublicGoAPI/lightpanda
+    parity_and_arabic_test.go:462: [lightpanda] Screenshot: bytes=24748 dimensions=1920x1080
+    parity_and_arabic_test.go:591: [lightpanda] Iframe AX observation: nodes=3 hasChildBtn=false hasIframeNode=true hasChildText=false
+--- PASS: TestParityPublicGoAPI (18.37s)
+    --- PASS: TestParityPublicGoAPI/chromium (13.75s)
+    --- PASS: TestParityPublicGoAPI/lightpanda (4.58s)
+=== RUN   TestParityMCPContractsBothEngines
+=== RUN   TestParityMCPContractsBothEngines/chromium
+=== RUN   TestParityMCPContractsBothEngines/lightpanda
+--- PASS: TestParityMCPContractsBothEngines (14.97s)
+    --- PASS: TestParityMCPContractsBothEngines/chromium (11.39s)
+    --- PASS: TestParityMCPContractsBothEngines/lightpanda (3.55s)
+=== RUN   TestParityArabicAndI18nMatrix
+=== RUN   TestParityArabicAndI18nMatrix/chromium
+    parity_and_arabic_test.go:1220: [chromium] windows-1256 decoding: exactMatch=true title="مرحبا بكم في مصر" validUTF8=true
+    parity_and_arabic_test.go:1255: [chromium] huge Arabic truncation: nodes=22 omitted=220 jsonBytes=3079 validUTF8=true
+=== RUN   TestParityArabicAndI18nMatrix/lightpanda
+    parity_and_arabic_test.go:1220: [lightpanda] windows-1256 decoding: exactMatch=true title="مرحبا بكم في مصر" validUTF8=true
+    parity_and_arabic_test.go:1255: [lightpanda] huge Arabic truncation: nodes=22 omitted=220 jsonBytes=3061 validUTF8=true
+--- PASS: TestParityArabicAndI18nMatrix (18.93s)
+    --- PASS: TestParityArabicAndI18nMatrix/chromium (16.32s)
+    --- PASS: TestParityArabicAndI18nMatrix/lightpanda (2.60s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/test	53.294s
+
+=== END ===
+EXIT_CODE=0

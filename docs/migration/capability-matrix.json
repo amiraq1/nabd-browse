@@ -1,6 +1,6 @@
 {
-  "captured_phase": "phase-d",
-  "captured_at": "2026-12-02T19:00:00Z",
+  "captured_phase": "phase-f",
+  "captured_at": "2026-12-03T12:40:00Z",
   "engines": {
     "chromium_baseline": "chrome-headless-shell 131.0.6778.85 (supplemental: /usr/bin/google-chrome 158.0.8127.88)",
     "lightpanda_target": "lightpanda-x86_64-linux 1.0.6 (sha256:a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467)"
@@ -118,9 +118,10 @@
       "lightpanda": "PASS",
       "evidence": [
         "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
-        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt",
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt"
       ],
-      "notes": "PressKey (Tab) verified live on Lightpanda; extended key parity runs in Phase F."
+      "notes": "PressKey (Tab, Enter) on buttons and Arabic text inputs verified live across both engines."
     },
     {
       "id": "scroll",
@@ -130,9 +131,10 @@
       "lightpanda": "PASS",
       "evidence": [
         "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
-        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt",
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt"
       ],
-      "notes": "Scroll (down) verified live on Lightpanda."
+      "notes": "Scroll (page and listbox element ref) and MCP browser_scroll verified live on both engines."
     },
     {
       "id": "mutation_observation",
@@ -142,9 +144,10 @@
       "lightpanda": "PASS",
       "evidence": [
         "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
-        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
+        "docs/migration/evidence/phase-d/08-cft-live-e2e.txt",
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt"
       ],
-      "notes": "waitDOMQuiet MutationObserver via Runtime.evaluate PASS live; async timer/fetch/pushState parity evaluated in Phase F."
+      "notes": "waitDOMQuiet MutationObserver + setTimeout/async fetch/SPA history.pushState parity verified live across both engines."
     },
     {
       "id": "network_events",
@@ -281,12 +284,13 @@
       "capability": "Unicode/Arabic/RTL fidelity",
       "required": true,
       "chromium": "PASS",
-      "lightpanda": "PARTIAL",
+      "lightpanda": "PASS",
       "evidence": [
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt",
         "docs/migration/evidence/phase-d/05-lp-live-e2e.txt",
         "docs/migration/evidence/phase-d/08-cft-live-e2e.txt"
       ],
-      "notes": "rtl-arabic.html, document.title Arabic fallback, ZWNJ, U+202E sanitization, and Arabic select PASS live on Lightpanda; full diacritics/Arabic-Indic/ZWJ/emoji/windows-1256 suite runs in Phase F."
+      "notes": "Full RTL/tashkeel/mixed bidi/Arabic-Indic/ZWJ+ZWNJ/bidi-stripping/ZWJ-emoji/windows-1256/NameMaxRunes/UTF-8 SnapshotMaxBytes/Input.insertText parity PASS on both engines."
     },
     {
       "id": "screenshot",
@@ -297,9 +301,9 @@
       "lightpanda": "PARTIAL",
       "evidence": [
         "docs/migration/evidence/phase-d/03-lp-ws-egress-and-fragment-probe.txt",
-        "docs/migration/evidence/phase-d/05-lp-live-e2e.txt"
+        "docs/migration/evidence/phase-f/01-parity-and-arabic.txt"
       ],
-      "notes": "Contrary to brief hints, Lightpanda Page.captureScreenshot returns a valid (0,0)-(1920,1080) PNG rendering shaped Arabic RTL HTML (25610 bytes) and enforces APPROVAL_REQUIRED; minimal visual chrome vs Chromium (PARTIAL), full comparison in Phase F."
+      "notes": "Lightpanda Page.captureScreenshot returns a valid 1920x1080 PNG (24748B vs Chromium 800x600 21211B) and enforces APPROVAL_REQUIRED across Go API and MCP; minimal styling chrome vs Chromium (PARTIAL)."
     }
   ]
 }
