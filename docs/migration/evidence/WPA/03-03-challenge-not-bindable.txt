@@ -1,0 +1,17 @@
+# evidence: WPA/03-challenge-not-bindable
+COMMAND: go test ./internal/cdp/ -run TestLightpandaChallengeIsNotBindableToAPausedRequest -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T06:31:04Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaChallengeIsNotBindableToAPausedRequest
+    lightpanda_paused_order_test.go:156: event trace: [paused:INT-0000000001 auth:INT-0000000002]
+    lightpanda_paused_order_test.go:178: measured: challenge id "INT-0000000002" has no matching paused request (paused ids differ) -> 2 events
+    lightpanda_paused_order_test.go:179: event trace: [paused:INT-0000000001 auth:INT-0000000002]
+--- PASS: TestLightpandaChallengeIsNotBindableToAPausedRequest (0.08s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.097s
+----- end output -----
+EXIT_CODE=0

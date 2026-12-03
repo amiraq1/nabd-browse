@@ -30,8 +30,10 @@ type Resolver interface {
 // Dialer connects to an already verified IP. It must not resolve names.
 type Dialer func(ctx context.Context, ip netip.Addr, port string) (net.Conn, error)
 
-// Decision records one policy decision.
+// Decision records one policy decision. Seq is monotonic per proxy instance so
+// a caller can correlate a navigation with the decisions it caused.
 type Decision struct {
+	Seq     uint64    `json:"seq"`
 	Time    time.Time `json:"time"`
 	Method  string    `json:"method"`
 	Host    string    `json:"host"`
@@ -82,6 +84,7 @@ type Proxy struct {
 	decisions []Decision
 	conns     map[net.Conn]struct{}
 	closed    bool
+	seq       uint64
 }
 
 type methodCtxKey struct{}
@@ -218,6 +221,26 @@ func (p *Proxy) Close() error {
 	return err
 }
 
+// DecisionSeq returns the monotonic sequence number of the last decision.
+func (p *Proxy) DecisionSeq() uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.seq
+}
+
+// DecisionsSince returns the retained decisions with Seq > afterSeq.
+func (p *Proxy) DecisionsSince(afterSeq uint64) []Decision {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]Decision, 0, 8)
+	for _, d := range p.decisions {
+		if d.Seq > afterSeq {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // Decisions returns a copy of the retained decisions.
 func (p *Proxy) Decisions() []Decision {
 	p.mu.Lock()
@@ -228,6 +251,8 @@ func (p *Proxy) Decisions() []Decision {
 func (p *Proxy) record(d Decision) int {
 	d.Time = time.Now()
 	p.mu.Lock()
+	p.seq++
+	d.Seq = p.seq
 	if len(p.decisions) >= p.cfg.MaxDecisions {
 		p.decisions = p.decisions[1:]
 	}

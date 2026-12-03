@@ -1,0 +1,17 @@
+# evidence: WPA/04-c1-fail-closed
+COMMAND: go test ./internal/cdp/ -run TestLightpandaProxyAuthHTTP -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T06:31:06Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaProxyAuthHTTP
+    lightpanda_proxy_auth_test.go:213: argv: /workspace/homes/4c3124d2d955b7b347859bcf/.cache/nabd-lightpanda/lightpanda serve --host 127.0.0.1 --port 0 --cdp-max-connections 1 --cdp-max-message-size 67108864 --disable-metrics --log-format logfmt --log-level warn --http-proxy http://127.0.0.1:35486 
+    lightpanda_proxy_auth_test.go:227: Page.navigate err=<nil>, origin hits=0
+    lightpanda_proxy_auth_test.go:248: fail-closed as designed: navErr=<nil> challenges=1 outcome={Transport:ok Document:none HTTPStatus:0 HasHTTPStatus:false ProxyVerdict: FinalURL: Ambiguous:true Detail:no document observed after a successful transport}
+--- PASS: TestLightpandaProxyAuthHTTP (0.56s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.566s
+----- end output -----
+EXIT_CODE=0

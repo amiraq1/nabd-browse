@@ -21,7 +21,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -33,6 +32,7 @@ import (
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/cdp"
+	"github.com/amiraq1/nabd-browse/internal/navoutcome"
 	"github.com/amiraq1/nabd-browse/internal/proxy"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
@@ -226,33 +226,30 @@ func TestLightpandaProxyAuthHTTP(t *testing.T) {
 	navErr := page.Navigate(ctx, "http://fixture.test/page")
 	t.Logf("Page.navigate err=%v, origin hits=%d", navErr, f.hits.Load())
 
-	if !waitFor(t, 10*time.Second, func() bool { return f.hits.Load() > 0 }) {
-		t.Fatalf("guarded origin never reached through the authenticated proxy; challenges=%v", challenges.all())
+	// v3 contract: this engine reports a challenge requestId that never appears
+	// in Fetch.requestPaused, so the credential cannot be bound to a request the
+	// guard tracked. C1 is withdrawn and the navigation fails closed.
+	if !waitFor(t, 10*time.Second, func() bool { return challenges.len() > 0 }) {
+		t.Fatalf("engine produced no proxy challenge at all: the measurement is stale")
 	}
-	if navErr != nil {
-		t.Fatalf("navigation returned an error despite a served document: %v", navErr)
+	time.Sleep(500 * time.Millisecond)
+	if hits := f.hits.Load(); hits != 0 {
+		t.Fatalf("origin reached %d times: the guard supplied a credential it cannot bind", hits)
 	}
-
-	raw, err := page.Eval(ctx, `({title: document.title, text: (document.body?document.body.innerText:"").slice(0,80)})`)
-	if err != nil {
-		t.Fatalf("Eval: %v", err)
+	// Page.navigate can answer without an error even though no origin was
+	// reached. The typed outcome layer is what must refuse to call that success.
+	out := navoutcome.Derive(navoutcome.Input{NavErr: navErr, RequestURL: "http://fixture.test/page"})
+	if out.Success() {
+		t.Fatalf("typed outcome called an unloaded navigation a success: %+v", out)
 	}
-	var doc struct {
-		Title string `json:"title"`
-		Text  string `json:"text"`
+	if !out.Ambiguous {
+		t.Fatalf("typed outcome should mark the missing document ambiguous: %+v", out)
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("decode doc: %v", err)
-	}
-	t.Logf("document: title=%q text=%q", doc.Title, doc.Text)
-	if doc.Title != "fixture" {
-		t.Fatalf("document was not the guarded origin's content: %q", doc.Title)
-	}
+	t.Logf("fail-closed as designed: navErr=%v challenges=%d outcome=%+v", navErr, challenges.len(), out)
 
 	if n := f.forwardedAuth.Load(); n != 0 {
 		t.Fatalf("proxy forwarded Proxy-Authorization to the origin %d times", n)
 	}
-	t.Logf("challenges seen=%d", challenges.len())
 }
 
 // TestLightpandaProxyAuthWrongToken proves the channel fails closed: a wrong

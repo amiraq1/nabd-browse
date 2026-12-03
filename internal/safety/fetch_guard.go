@@ -60,6 +60,13 @@ type FetchGuardConfig struct {
 	AllowCrossOrigin func(PausedRequest) bool
 	OnViolation      func(Violation)
 	CallTimeout      time.Duration
+
+	// DangerousAllowOriginlessAuth re-opens the withdrawn v2 behaviour where a
+	// proxy challenge with an empty origin received the credential. It exists
+	// only so a test can demonstrate the difference in defence depth; shipping
+	// code must never set it (asserted by
+	// TestFetchGuardOriginlessAllowedOnlyWhenExplicitlyOptedIn).
+	DangerousAllowOriginlessAuth bool
 }
 
 // FetchGuard enforces Layer-2 CDP Fetch policies and scoped proxy authentication
@@ -90,10 +97,28 @@ type FetchGuard struct {
 	// maxProxyAuthTries the challenge is cancelled, which fails closed.
 	authMu    sync.Mutex
 	authTries map[string]int
+
+	// sessionAuthAnswers bounds credential answers per session, so an engine
+	// that invents a fresh requestId for every challenge cannot turn the guard
+	// into an unlimited credential dispenser.
+	sessionAuthAnswers int
+
+	// pausedSeen records requests seen in Fetch.requestPaused together with their
+	// method and destination, so a challenge can be checked against the same
+	// policy the request itself passed. Bounded: the oldest entries are dropped.
+	pausedMu    sync.Mutex
+	pausedSeen  map[string]PausedRequest
+	pausedOrder []string
 }
 
 // maxProxyAuthTries is the maximum number of credential answers per request.
 const maxProxyAuthTries = 3
+
+// maxSessionAuthAnswers is the per-session cap on credential answers.
+const maxSessionAuthAnswers = 16
+
+// maxPausedTracked bounds the paused-request correlation table.
+const maxPausedTracked = 1024
 
 // NewFetchGuard constructs a FetchGuard over conn.
 func NewFetchGuard(conn CDPConn, cfg FetchGuardConfig) (*FetchGuard, error) {
@@ -117,6 +142,7 @@ func NewFetchGuard(conn CDPConn, cfg FetchGuardConfig) (*FetchGuard, error) {
 		pageOrigin: originOf(cfg.PageOrigin),
 		prevURL:    map[string]string{},
 		authTries:  map[string]int{},
+		pausedSeen: map[string]PausedRequest{},
 	}, nil
 }
 
@@ -265,6 +291,8 @@ func (g *FetchGuard) handlePaused(ctx context.Context, raw json.RawMessage) {
 	g.prevURL[pr.RequestID] = pr.URL
 	g.mu.Unlock()
 
+	g.trackPaused(pr)
+
 	block, reason := g.decidePaused(pr, prevURL)
 	cctx, cancel := context.WithTimeout(ctx, g.cfg.CallTimeout)
 	defer cancel()
@@ -410,6 +438,10 @@ func (g *FetchGuard) allowAuthAttempt(requestID string) bool {
 	if len(g.authTries) > 4096 {
 		g.authTries = map[string]int{}
 	}
+	g.sessionAuthAnswers++
+	if g.sessionAuthAnswers > maxSessionAuthAnswers {
+		return false
+	}
 	return g.authTries[requestID] <= maxProxyAuthTries
 }
 
@@ -423,17 +455,55 @@ func (g *FetchGuard) shouldProvideProxyAuth(ar authRequiredWire) bool {
 	if !strings.EqualFold(strings.TrimSpace(ar.AuthChallenge.Scheme), "Basic") {
 		return false
 	}
-	// Engines differ in how much they report about the challenge. Chromium
-	// supplies authChallenge.origin, which is matched exactly. Lightpanda 1.0.6
-	// sends source=Proxy, scheme=basic and an EMPTY origin (measured), so an
-	// empty origin is accepted only when a trusted loopback proxy is configured:
-	// that engine has exactly one proxy (--http-proxy, loopback-validated), the
-	// credential is only ever sent to it, and the proxy strips
-	// Proxy-Authorization before forwarding to any origin.
+	// A destination that the guard's own policy would deny never receives the
+	// credential, even if the challenge looks like a proxy challenge.
+	if g.pausedDestinationDenied(ar.RequestID) {
+		return false
+	}
+	// An empty origin cannot be bound to the trusted proxy. Lightpanda 1.0.6
+	// sends source=Proxy, scheme=basic and an EMPTY origin (measured), so the v2
+	// allowance accepted it; that is withdrawn because the same engine also
+	// reports a challenge requestId that never appears in Fetch.requestPaused
+	// (measured: INT-…1 paused, INT-…2 challenged), so no predicate above can
+	// bind the credential to a request the guard tracked. Fail closed.
 	if strings.TrimSpace(ar.AuthChallenge.Origin) == "" {
-		return true
+		return g.cfg.DangerousAllowOriginlessAuth
 	}
 	return matchesTrustedProxyOrigin(ar.AuthChallenge.Origin, g.cfg.TrustedProxyAddr)
+}
+
+// trackPaused remembers a paused request's destination for challenge correlation.
+func (g *FetchGuard) trackPaused(pr PausedRequest) {
+	if pr.RequestID == "" {
+		return
+	}
+	g.pausedMu.Lock()
+	defer g.pausedMu.Unlock()
+	if _, ok := g.pausedSeen[pr.RequestID]; !ok {
+		if len(g.pausedOrder) >= maxPausedTracked {
+			evict := g.pausedOrder[0]
+			g.pausedOrder = g.pausedOrder[1:]
+			delete(g.pausedSeen, evict)
+		}
+		g.pausedOrder = append(g.pausedOrder, pr.RequestID)
+	}
+	g.pausedSeen[pr.RequestID] = pr
+}
+
+// pausedDestinationDenied reports whether a challenged request is known to the
+// guard and its destination fails the same policy applied to paused requests.
+// An unknown requestId is not treated as denied here (the engine may use a
+// fresh id per challenge); it is refused earlier because such a challenge
+// carries no origin.
+func (g *FetchGuard) pausedDestinationDenied(requestID string) bool {
+	g.pausedMu.Lock()
+	pr, ok := g.pausedSeen[requestID]
+	g.pausedMu.Unlock()
+	if !ok || pr.URL == "" {
+		return false
+	}
+	block, _ := g.decidePaused(pr, "")
+	return block
 }
 
 func matchesTrustedProxyOrigin(challengeOrigin, trustedAddr string) bool {
