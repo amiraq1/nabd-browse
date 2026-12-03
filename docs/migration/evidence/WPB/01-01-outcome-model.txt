@@ -1,0 +1,46 @@
+# evidence: WPB/01-outcome-model
+COMMAND: go test ./internal/navoutcome/ -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T06:31:20Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestDeriveSuccessCases
+=== RUN   TestDeriveSuccessCases/200_with_document
+=== RUN   TestDeriveSuccessCases/404_is_a_completed_navigation
+=== RUN   TestDeriveSuccessCases/500_is_a_completed_navigation
+--- PASS: TestDeriveSuccessCases (0.00s)
+    --- PASS: TestDeriveSuccessCases/200_with_document (0.00s)
+    --- PASS: TestDeriveSuccessCases/404_is_a_completed_navigation (0.00s)
+    --- PASS: TestDeriveSuccessCases/500_is_a_completed_navigation (0.00s)
+=== RUN   TestDeriveFailureCases
+=== RUN   TestDeriveFailureCases/proxy_denied_loopback
+=== RUN   TestDeriveFailureCases/proxy_policy_denied_private_range
+=== RUN   TestDeriveFailureCases/proxy_auth_rejected
+=== RUN   TestDeriveFailureCases/dns_failure
+=== RUN   TestDeriveFailureCases/connection_refused
+=== RUN   TestDeriveFailureCases/tls_handshake_failure
+=== RUN   TestDeriveFailureCases/timeout
+=== RUN   TestDeriveFailureCases/connection_reset
+=== RUN   TestDeriveFailureCases/204_means_no_navigation
+=== RUN   TestDeriveFailureCases/engine_error_page
+--- PASS: TestDeriveFailureCases (0.00s)
+    --- PASS: TestDeriveFailureCases/proxy_denied_loopback (0.00s)
+    --- PASS: TestDeriveFailureCases/proxy_policy_denied_private_range (0.00s)
+    --- PASS: TestDeriveFailureCases/proxy_auth_rejected (0.00s)
+    --- PASS: TestDeriveFailureCases/dns_failure (0.00s)
+    --- PASS: TestDeriveFailureCases/connection_refused (0.00s)
+    --- PASS: TestDeriveFailureCases/tls_handshake_failure (0.00s)
+    --- PASS: TestDeriveFailureCases/timeout (0.00s)
+    --- PASS: TestDeriveFailureCases/connection_reset (0.00s)
+    --- PASS: TestDeriveFailureCases/204_means_no_navigation (0.00s)
+    --- PASS: TestDeriveFailureCases/engine_error_page (0.00s)
+=== RUN   TestDeriveMissingDocumentIsAmbiguousNotSuccess
+--- PASS: TestDeriveMissingDocumentIsAmbiguousNotSuccess (0.00s)
+=== RUN   TestProxyEvidenceOutranksEngineSuccess
+--- PASS: TestProxyEvidenceOutranksEngineSuccess (0.00s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/navoutcome	0.019s
+----- end output -----
+EXIT_CODE=0

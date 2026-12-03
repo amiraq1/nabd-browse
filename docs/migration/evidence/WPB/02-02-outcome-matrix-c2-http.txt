@@ -1,0 +1,36 @@
+# evidence: WPB/02-outcome-matrix-c2-http
+COMMAND: go test ./internal/cdp/ -run TestLightpandaOutcomeMatrixC2 -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T06:31:21Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaOutcomeMatrixC2
+=== RUN   TestLightpandaOutcomeMatrixC2/200_arabic
+    lightpanda_outcome_matrix_test.go:155: cell=200 arabic target=http://fixture.test/ok navErr=<nil> docURL="http://fixture.test/ok" events=[{Seq:1 Method:GET Host:fixture.test Allowed:true Reason:test origin handler}] outcome={Transport:ok Document:loaded HTTPStatus:0 HasHTTPStatus:false ProxyVerdict: FinalURL:http://fixture.test/ok Ambiguous:false Detail:}
+=== RUN   TestLightpandaOutcomeMatrixC2/404
+    lightpanda_outcome_matrix_test.go:155: cell=404 target=http://fixture.test/missing navErr=<nil> docURL="http://fixture.test/missing" events=[{Seq:2 Method:GET Host:fixture.test Allowed:true Reason:test origin handler}] outcome={Transport:ok Document:loaded HTTPStatus:0 HasHTTPStatus:false ProxyVerdict: FinalURL:http://fixture.test/missing Ambiguous:false Detail:}
+=== RUN   TestLightpandaOutcomeMatrixC2/500
+    lightpanda_outcome_matrix_test.go:155: cell=500 target=http://fixture.test/boom navErr=<nil> docURL="http://fixture.test/boom" events=[{Seq:3 Method:GET Host:fixture.test Allowed:true Reason:test origin handler}] outcome={Transport:ok Document:loaded HTTPStatus:0 HasHTTPStatus:false ProxyVerdict: FinalURL:http://fixture.test/boom Ambiguous:false Detail:}
+=== RUN   TestLightpandaOutcomeMatrixC2/204_no_content
+    lightpanda_outcome_matrix_test.go:155: cell=204 no content target=http://fixture.test/nocontent navErr=<nil> docURL="http://fixture.test/nocontent" events=[{Seq:4 Method:GET Host:fixture.test Allowed:true Reason:test origin handler}] outcome={Transport:ok Document:loaded HTTPStatus:0 HasHTTPStatus:false ProxyVerdict: FinalURL:http://fixture.test/nocontent Ambiguous:false Detail:}
+    lightpanda_outcome_matrix_test.go:161: UNKNOWN (engine exposes no main-document status): 204 vs empty 200 is not distinguishable at this layer
+=== RUN   TestLightpandaOutcomeMatrixC2/empty_body
+    lightpanda_outcome_matrix_test.go:155: cell=empty body target=http://fixture.test/empty navErr=<nil> docURL="http://fixture.test/empty" events=[{Seq:5 Method:GET Host:fixture.test Allowed:true Reason:test origin handler}] outcome={Transport:ok Document:loaded HTTPStatus:0 HasHTTPStatus:false ProxyVerdict: FinalURL:http://fixture.test/empty Ambiguous:false Detail:}
+=== RUN   TestLightpandaOutcomeMatrixC2/redirect_chain
+    lightpanda_outcome_matrix_test.go:155: cell=redirect chain target=http://fixture.test/redirect navErr=<nil> docURL="http://fixture.test/ok" events=[{Seq:6 Method:GET Host:fixture.test Allowed:true Reason:test origin handler} {Seq:7 Method:GET Host:fixture.test Allowed:true Reason:test origin handler}] outcome={Transport:ok Document:loaded HTTPStatus:0 HasHTTPStatus:false ProxyVerdict: FinalURL:http://fixture.test/ok Ambiguous:false Detail:}
+=== RUN   TestLightpandaOutcomeMatrixC2/proxy_ssrf_denial_loopback
+    lightpanda_outcome_matrix_test.go:155: cell=proxy ssrf denial loopback target=http://127.0.0.1:8080/x navErr=<nil> docURL="http://127.0.0.1:8080/x" events=[{Seq:8 Method:GET Host:127.0.0.1 Allowed:false Reason:127.0.0.1 -> v4 127.0.0.0/8}] outcome={Transport:proxy_denied Document:loaded HTTPStatus:0 HasHTTPStatus:false ProxyVerdict:127.0.0.1 -> v4 127.0.0.0/8 FinalURL:http://127.0.0.1:8080/x Ambiguous:false Detail:127.0.0.1}
+--- PASS: TestLightpandaOutcomeMatrixC2 (0.19s)
+    --- PASS: TestLightpandaOutcomeMatrixC2/200_arabic (0.00s)
+    --- PASS: TestLightpandaOutcomeMatrixC2/404 (0.01s)
+    --- PASS: TestLightpandaOutcomeMatrixC2/500 (0.01s)
+    --- PASS: TestLightpandaOutcomeMatrixC2/204_no_content (0.01s)
+    --- PASS: TestLightpandaOutcomeMatrixC2/empty_body (0.01s)
+    --- PASS: TestLightpandaOutcomeMatrixC2/redirect_chain (0.01s)
+    --- PASS: TestLightpandaOutcomeMatrixC2/proxy_ssrf_denial_loopback (0.01s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.207s
+----- end output -----
+EXIT_CODE=0

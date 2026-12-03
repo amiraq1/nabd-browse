@@ -20,6 +20,7 @@ import (
 	"github.com/amiraq1/nabd-browse/internal/cdp"
 	"github.com/amiraq1/nabd-browse/internal/egress"
 	"github.com/amiraq1/nabd-browse/internal/engine"
+	"github.com/amiraq1/nabd-browse/internal/navoutcome"
 	"github.com/amiraq1/nabd-browse/internal/proxy"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 )
@@ -136,6 +137,54 @@ func (t *proxyBlockTracker) findSince(afterSeq uint64, hosts ...string) (string,
 	return "", false
 }
 
+// proxyEventTracker keeps the recent proxy decisions (allowed and denied) with
+// their proxy-assigned sequence numbers, so a navigation can be correlated with
+// the decisions it caused. The proxy is per-session, so these events are
+// session-attributable.
+type proxyEventTracker struct {
+	mu    sync.Mutex
+	last  uint64
+	items []navoutcome.ProxyEvent
+}
+
+const maxTrackedProxyEvents = 256
+
+func (t *proxyEventTracker) onDecision(d proxy.Decision) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.items) >= maxTrackedProxyEvents {
+		t.items = t.items[1:]
+	}
+	t.items = append(t.items, navoutcome.ProxyEvent{
+		Seq:     d.Seq,
+		Method:  d.Method,
+		Host:    d.Host,
+		Allowed: d.Allowed,
+		Reason:  d.Reason,
+	})
+	if d.Seq > t.last {
+		t.last = d.Seq
+	}
+}
+
+func (t *proxyEventTracker) seq() uint64 {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.last
+}
+
+func (t *proxyEventTracker) since(afterSeq uint64) []navoutcome.ProxyEvent {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := make([]navoutcome.ProxyEvent, 0, 8)
+	for _, ev := range t.items {
+		if ev.Seq > afterSeq {
+			out = append(out, ev)
+		}
+	}
+	return out
+}
+
 // Session owns the runtime resources of one browser session.
 type Session struct {
 	id          string
@@ -146,6 +195,7 @@ type Session struct {
 	initialPage Page
 	proxy       ProxyInstance
 	blocks      *proxyBlockTracker
+	events      *proxyEventTracker
 	engine      Engine
 	engineInfo  EngineInfo
 	guard       *safety.FetchGuard
@@ -379,12 +429,16 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		testHost, testHandler = testOriginFromContext(ctx)
 	}
 	blockTracker := &proxyBlockTracker{}
+	eventTracker := &proxyEventTracker{}
 	proxyCfg := proxy.Config{
 		AuthToken:         proxyAuthToken,
 		UnixSocketPath:    sockPath,
 		TestOriginHost:    testHost,
 		TestOriginHandler: testHandler,
-		OnDecision:        blockTracker.onDecision,
+		OnDecision: func(d proxy.Decision) {
+			blockTracker.onDecision(d)
+			eventTracker.onDecision(d)
+		},
 	}
 	px, err = proxyStarter(proxyCfg)
 	if err != nil {
@@ -450,6 +504,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		initialPage:             page,
 		proxy:                   px,
 		blocks:                  blockTracker,
+		events:                  eventTracker,
 		engine:                  eng,
 		engineInfo:              engineInfo,
 		audit:                   opts.AuditLogger,
@@ -545,6 +600,23 @@ func (s *Session) ProxyBlockSeq() uint64 {
 		return 0
 	}
 	return s.blocks.seq()
+}
+
+// ProxyEventSeq returns the sequence number of the last proxy decision, used as
+// a mark before a navigation.
+func (s *Session) ProxyEventSeq() uint64 {
+	if s.events == nil {
+		return 0
+	}
+	return s.events.seq()
+}
+
+// ProxyEventsSince returns the proxy decisions recorded after afterSeq.
+func (s *Session) ProxyEventsSince(afterSeq uint64) []navoutcome.ProxyEvent {
+	if s.events == nil {
+		return nil
+	}
+	return s.events.since(afterSeq)
 }
 
 // BlockedHostSince reports whether the session's proxy blocked any of hosts

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/amiraq1/nabd-browse/internal/audit"
+	"github.com/amiraq1/nabd-browse/internal/navoutcome"
 	"github.com/amiraq1/nabd-browse/internal/safety"
 	"github.com/amiraq1/nabd-browse/internal/session"
 )
@@ -113,6 +114,13 @@ type GotoResult struct {
 	Title         string `json:"title"`
 	Generation    uint64 `json:"generation"`
 	UntrustedData bool   `json:"untrusted_data"`
+
+	// Typed outcome (WP-B). Additive: existing consumers keep reading url/title.
+	Transport     string `json:"transport,omitempty"`
+	Document      string `json:"document,omitempty"`
+	HTTPStatus    int    `json:"http_status,omitempty"`
+	HasHTTPStatus bool   `json:"has_http_status,omitempty"`
+	ProxyVerdict  string `json:"proxy_verdict,omitempty"`
 }
 
 // ExtractItem is one sanitized readable entry returned by Extract.
@@ -442,6 +450,7 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 	}
 	a.sess.SetPageOrigin(in.URL)
 	proxyBlockMark := a.sess.ProxyBlockSeq()
+	proxyEventMark := a.sess.ProxyEventSeq()
 	if err := a.client.Navigate(ctx, in.URL); err != nil {
 		a.sess.SetPageOrigin(prevOrigin)
 		a.stateMu.Lock()
@@ -501,6 +510,39 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 		return nil, safety.NewSSRFBlocked("NAV_BLOCKED", fmt.Sprintf("navigation blocked by proxy policy: %s", reason))
 	}
 
+	// Typed outcome (WP-B): the renderer must have observed a document for a
+	// navigation to count as successful. An engine that answers Page.navigate
+	// with no error but never loads a document must not be reported as success.
+	outcome := navoutcome.Derive(navoutcome.Input{
+		ProxyEvents: a.sess.ProxyEventsSince(proxyEventMark),
+		DocumentURL: pageURL,
+		RequestURL:  in.URL,
+	})
+	if !outcome.Success() {
+		if outcome.Transport != navoutcome.TransportOK {
+			a.auditEntry(audit.Entry{
+				SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
+				Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
+				Decision: audit.DecisionDeny, ApprovalID: in.ApprovalID, Outcome: string(outcome.Transport),
+			})
+			return nil, safety.NewError(safety.ErrCodeUnknownOutcome, "UNKNOWN_OUTCOME",
+				fmt.Sprintf("navigation transport failed: %s", outcome.Transport), "inspect with snapshot", false, nil)
+		}
+		a.gen.Add(1)
+		a.sess.SetPageOrigin(prevOrigin)
+		a.stateMu.Lock()
+		a.lastSnapGen = 0
+		a.stateMu.Unlock()
+		a.auditEntry(audit.Entry{
+			SessionID: a.sess.ID(), TargetID: a.sess.InitialPage().TargetID(),
+			Action: safety.ActionGoto, URL: in.URL, Intent: in.Intent,
+			Decision: decision, ApprovalID: in.ApprovalID, Outcome: string(safety.ErrCodeUnknownOutcome),
+		})
+		return nil, safety.NewError(safety.ErrCodeUnknownOutcome, "UNKNOWN_OUTCOME",
+			"navigation reported no document; the outcome cannot be established",
+			"inspect with snapshot and call ResolveUnknownOutcome", false, nil)
+	}
+
 	// Document navigation starts a fresh document epoch for sticky redaction,
 	// unless this is a same-document #fragment navigation.
 	sameDocFragment := isSameDocumentFragmentNav(prevPageURL, in.URL) && (pageURL == "" || stripFragment(pageURL) == stripFragment(prevPageURL))
@@ -532,6 +574,11 @@ func (a *Agent) Goto(ctx context.Context, in GotoInput) (*GotoResult, error) {
 		Title:         cleanTitle,
 		Generation:    gen,
 		UntrustedData: true,
+		Transport:     string(outcome.Transport),
+		Document:      string(outcome.Document),
+		HTTPStatus:    outcome.HTTPStatus,
+		HasHTTPStatus: outcome.HasHTTPStatus,
+		ProxyVerdict:  outcome.ProxyVerdict,
 	}, nil
 }
 
