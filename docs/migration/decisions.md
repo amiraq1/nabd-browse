@@ -121,7 +121,7 @@ weaken the Chromium path, which does support CONNECT challenges).
 closes; such a process can already read the session's memory on a host without
 `/proc` `hidepid`, so this is not a new capability.
 
-## D-11 — An origin-less proxy challenge is accepted, with narrow conditions
+## D-11 — An origin-less proxy challenge is accepted, with narrow conditions (SUPERSEDED by D-14)
 
 Lightpanda 1.0.6 sends `authChallenge{source: "Proxy", scheme: "basic",
 origin: ""}`. `FetchGuard` originally required a non-empty origin and therefore
@@ -151,3 +151,50 @@ were open, and closed them. On this platform fd 4 was the Go runtime's epoll fd,
 so the wrapper died with `netpoll failed` and the engine was orphaned — the
 bridge never served a connection. Passthrough is now gated on
 `NABD_NETNS_CDP_PIPE_FDS=1`, which only the Chromium pipe launcher sets.
+
+## D-14 — The origin-less proxy challenge allowance is withdrawn (supersedes D-11)
+
+Measured on the pinned build: the engine pauses `INT-…1` and challenges for
+`INT-…2`. A credential cannot be bound to a request the guard tracked, so
+`FetchGuard` now requires a non-empty `origin` equal to the configured loopback
+proxy authority and cancels everything else. C1 credential mode is therefore
+unavailable on this engine; Lightpanda requires C2. Chromium (which reports an
+origin) is unaffected.
+
+## D-15 — Typed navigation outcome, additive
+
+`internal/navoutcome` derives `transport`, `document`, `http_status` (with
+`has_http_status`, because the engine exposes no main-document status),
+`proxy_verdict`, `final_url` and `ambiguous` from: the `Page.navigate` error,
+the session's sequence-numbered proxy decisions since a pre-navigation mark, and
+the document URL the engine reports. Missing correlation or a missing document is
+`ambiguous`, never success. `Goto` returns `UNKNOWN_OUTCOME` for an ambiguous
+result instead of falling back to the requested URL.
+
+Correlation chose sequence numbers on the per-session proxy (`Decision.Seq`,
+`DecisionsSince`) rather than a marker request: the proxy is per-session, so its
+events are session-attributable, and a marker request would add a network round
+trip with its own failure mode. The barrier is a bounded read (2 s) of the
+decision stream; after the timeout the outcome is `unknown`.
+
+## D-16 — A capability is effect-verified or it is unsupported
+
+`engine.Probe` marks `EffectVerified` only when it observed the effect (an ack
+with an empty payload is downgraded). Side-effecting methods (`Browser.close`) are
+never called live. A capability that is neither probed nor pinned resolves to
+`ErrUnsupported`. The pinned table is keyed by `<version>/<sha256>`; a different
+build must run live probes. The golden is regenerated from the real binary and
+diffed (`internal/cdp/testdata/lightpanda-1.0.6-capabilities.json`).
+
+## D-17 — The netns C2 test counts its own positive control
+
+The loopback-canary assertion read a counter while its own positive-control dial
+was still being accepted, so the control could be attributed to the engine. The
+test now waits for the control's hit before taking the baseline. No assertion was
+weakened: the canary hit must still be exactly zero for the loopback navigation.
+
+## D-18 — S6 state N this round is 10 cycles, not 100
+
+This host ran 10 full C2 launch/navigate/close cycles plus 10 injected SIGKILLs
+per invocation. The earlier 100-cycle figure covers non-C2 restarts
+(`evidence/G/01`). The difference is recorded as PARTIAL, not merged into a PASS.

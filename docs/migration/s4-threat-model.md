@@ -138,3 +138,60 @@ a secret that must be delivered through a non-argv channel.
   tokenless because the credential is still required.
 - Platforms without namespaces fall back to C1, which **cannot** authenticate
   HTTPS on Lightpanda → S4 is then **not PASS** for HTTPS on that platform.
+
+## Round 3 — the C1 origin-less acceptance predicate (WP-A)
+
+### Exact predicate (shipping configuration)
+
+`FetchGuard` supplies the proxy credential only when **all** hold:
+
+1. a proxy token **and** a trusted loopback proxy address are configured;
+2. `authChallenge.source == "Proxy"` — case-sensitive; missing, lowercase,
+   `"Server"` or any other value is rejected;
+3. `authChallenge.scheme` is `Basic` (case-insensitive);
+4. `authChallenge.origin` is **present** and equals the configured proxy
+   authority: an IP literal (`127.0.0.1`/`::1` only, IPv4-mapped normalised) and
+   the configured port; a hostname such as `localhost` is rejected because it is
+   not an IP literal;
+5. if the challenged `requestId` was tracked from `Fetch.requestPaused`, that
+   request did not fail the guard's own destination policy;
+6. per-request answers ≤ 3 and per-session answers ≤ 16; over the cap →
+   `CancelAuth` (fail closed).
+
+Everything else receives `CancelAuth` plus a typed violation that contains no
+credential material. `DangerousAllowOriginlessAuth` exists solely so a test can
+demonstrate the difference; shipping code never sets it
+(`TestFetchGuardOriginlessAllowedOnlyWhenExplicitlyOptedIn`).
+
+### Why the v2 allowance is gone (measured, not assumed)
+
+On Lightpanda 1.0.6 the challenge is issued for a **different** requestId than
+the paused request:
+
+```
+event trace: [paused:INT-0000000001 auth:INT-0000000002]
+```
+
+`evidence/WPA/03-03-challenge-not-bindable.txt`. With such a mismatch, property 5
+cannot be enforced at all, and there is no origin to bind either. The allowance
+therefore rested on an assumption the engine cannot satisfy, so it was withdrawn
+instead of being documented as a residual risk.
+
+Consequence: C1 credential mode is not available on this engine. The supported
+egress mode is C2 (unprivileged user+network namespace, loopback-only engine,
+tokenless proxy over a 0600 Unix socket in a 0700 directory). The namespace
+boundary is the authentication.
+
+### Hostile-407 relay
+
+Two independent defences are proven:
+
+* the proxy never relays an origin's `Proxy-Authenticate`
+  (`TestProxyStripsOriginProxyAuthenticate`, negative control: the upstream really
+  sets it, and the same header is visible on a direct request);
+* the guard refuses a challenge that does not name the configured proxy, and
+  refuses an origin-less challenge outright.
+
+Known residual: `TestOriginHandler` (a test-only fixture path) serves the handler
+directly, so its response headers are not sanitised. It is never used for a real
+destination and never carries `AuthToken`.

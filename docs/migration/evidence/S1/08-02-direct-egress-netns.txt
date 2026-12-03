@@ -1,0 +1,15 @@
+# evidence: S1/02-direct-egress-netns
+COMMAND: go test ./internal/cdp/ -run TestLightpandaNetnsDirectEgress -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T06:33:21Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaNetnsDirectEgress
+    lightpanda_netns_test.go:292: direct egress blocked; canary hits=0
+--- PASS: TestLightpandaNetnsDirectEgress (0.66s)
+PASS
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.670s
+----- end output -----
+EXIT_CODE=0

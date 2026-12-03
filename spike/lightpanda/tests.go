@@ -225,11 +225,11 @@ func runCoreCDPTests(ctx context.Context, rep *spikeReport, target string, ts *t
 		var invalidUTF8 int
 		foundArabic := map[string]bool{
 			"نموذج التسجيل والاختبار": false,
-			"الاسم الكامل":             false,
-			"كلمة المرور":              false,
-			"الدولة":                   false,
-			"دفع وإرسال":               false,
-			"تنفيذ إجراء":              false,
+			"الاسم الكامل":            false,
+			"كلمة المرور":             false,
+			"الدولة":                  false,
+			"دفع وإرسال":              false,
+			"تنفيذ إجراء":             false,
 		}
 		for _, n := range axNodes {
 			if n.BackendDOMNodeID > 0 {
@@ -884,17 +884,23 @@ func runProxyAndLeakSuite(ctx context.Context, rep *spikeReport, binPath, transp
 			c := newCDPConn(ws)
 			defer c.Close()
 
-			var tRes struct{ TargetID string `json:"targetId"` }
+			var tRes struct {
+				TargetID string `json:"targetId"`
+			}
 			if err := c.Call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"}, &tRes); err != nil {
 				return "WARN", err.Error()
 			}
-			var aRes struct{ SessionID string `json:"sessionId"` }
+			var aRes struct {
+				SessionID string `json:"sessionId"`
+			}
 			if err := c.Call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": tRes.TargetID, "flatten": true}, &aRes); err != nil {
 				return "WARN", err.Error()
 			}
 			nctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 			defer cancel()
-			var nav struct{ ErrorText string `json:"errorText"` }
+			var nav struct {
+				ErrorText string `json:"errorText"`
+			}
 			nerr := c.Call(nctx, aRes.SessionID, "Page.navigate", map[string]any{"url": ts.SyntheticURL("/ping")}, &nav)
 			time.Sleep(300 * time.Millisecond)
 
@@ -923,11 +929,15 @@ func runProxyAndLeakSuite(ctx context.Context, rep *spikeReport, binPath, transp
 			c := newCDPConn(ws)
 			defer c.Close()
 
-			var tRes struct{ TargetID string `json:"targetId"` }
+			var tRes struct {
+				TargetID string `json:"targetId"`
+			}
 			if err := c.Call(ctx, "", "Target.createTarget", map[string]any{"url": "about:blank"}, &tRes); err != nil {
 				return "WARN", err.Error()
 			}
-			var aRes struct{ SessionID string `json:"sessionId"` }
+			var aRes struct {
+				SessionID string `json:"sessionId"`
+			}
 			if err := c.Call(ctx, "", "Target.attachToTarget", map[string]any{"targetId": tRes.TargetID, "flatten": true}, &aRes); err != nil {
 				return "WARN", err.Error()
 			}

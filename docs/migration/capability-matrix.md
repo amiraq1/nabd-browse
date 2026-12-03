@@ -45,3 +45,13 @@ column therefore means "the repository's existing Chromium test suite passes
 unchanged", which is what G1/G6 require. Calling it a live PASS would be a soft
 claim, so it is not claimed. `test/live_e2e_test.go` skips without
 `NABD_CHROME`, and CI runs it on a pinned build.
+
+## Round 3 delta (2026-12-03)
+
+| Capability | Was | Now | Evidence |
+|---|---|---|---|
+| Probe semantics | ack = supported | `EffectVerified` required; empty ack downgraded; unknown ⇒ `ErrUnsupported` | `evidence/WPD/01` |
+| Capability pinning | version string only | exact `<version>/<sha256>`; different build must re-probe | `evidence/WPD/01` |
+| Capability golden | none | `internal/cdp/testdata/lightpanda-1.0.6-capabilities.json`, regenerated from the binary and diffed | `evidence/WPD/02` |
+| `Page.navigate` false success | neutralised at the agent layer by proxy correlation | typed outcome; missing document ⇒ `ambiguous` ⇒ `UNKNOWN_OUTCOME` | `evidence/WPB/01`, `evidence/WPB/02` |
+| Proxy 407 relay | unverified | origin `Proxy-Authenticate` stripped; proxy's own kept | `evidence/WPA/02` |

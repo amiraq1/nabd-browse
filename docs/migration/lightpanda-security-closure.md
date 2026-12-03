@@ -1,5 +1,15 @@
 # Lightpanda security-gate closure (follow-up brief v2)
 
+> **Round 3 (2026-12-03) — read this first.** The v2 origin-less challenge
+> allowance (D-11) is **withdrawn**. Measured on the pinned 1.0.6 build, the
+> engine pauses request `INT-…1` and challenges proxy auth for `INT-…2`, so a
+> credential cannot be bound to a request the guard tracked. `FetchGuard` now
+> fails closed; **C1 credential mode is unavailable on this engine and C2
+> (unprivileged user+network namespace) is required** for any network access.
+> Chromium is unaffected. This invalidates the v2 claims "C1 HTTP works" and
+> "origin-less challenge accepted with narrow conditions" in the sections below;
+> round-3 evidence lives in `evidence/WPA..WPD` and `MANIFEST.md`.
+
 Branch: `feat/lightpanda-engine`. Baseline commit verified: `03f7da9` (exists,
 contained only in this branch, clean tree at WP0).
 Engine: Lightpanda **1.0.6**, byte-identical to the official

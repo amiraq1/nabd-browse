@@ -1,0 +1,23 @@
+# evidence: W0/07-test-nobrowser-final
+COMMAND: env -u NABD_LIGHTPANDA go test ./... -count=1 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T06:31:56Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+ok  	github.com/amiraq1/nabd-browse	0.944s
+ok  	github.com/amiraq1/nabd-browse/cmd/nbrowse	5.460s
+ok  	github.com/amiraq1/nabd-browse/internal/agent	0.063s
+ok  	github.com/amiraq1/nabd-browse/internal/audit	0.543s
+ok  	github.com/amiraq1/nabd-browse/internal/cdp	0.762s
+ok  	github.com/amiraq1/nabd-browse/internal/egress	1.435s
+ok  	github.com/amiraq1/nabd-browse/internal/engine	0.013s
+ok  	github.com/amiraq1/nabd-browse/internal/navoutcome	0.011s
+ok  	github.com/amiraq1/nabd-browse/internal/proxy	0.203s
+ok  	github.com/amiraq1/nabd-browse/internal/safety	0.479s
+ok  	github.com/amiraq1/nabd-browse/internal/session	0.957s
+ok  	github.com/amiraq1/nabd-browse/mcp	0.038s
+ok  	github.com/amiraq1/nabd-browse/test	0.022s
+----- end output -----
+EXIT_CODE=0

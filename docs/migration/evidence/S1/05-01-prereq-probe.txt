@@ -1,0 +1,25 @@
+# evidence: S1/01-prereq-probe
+COMMAND: bash -c $'probe () \n{ \n    echo "unshare -Urn:";\n    ( unshare -Urn true && echo OK ) 2>&1;\n    echo "unshare -n (root netns):";\n    ( unshare -n true && echo OK ) 2>&1;\n    echo "ip:";\n    command -v ip || echo MISSING;\n    echo "nft:";\n    command -v nft || echo MISSING;\n    echo "iptables:";\n    command -v iptables || echo MISSING;\n    echo "sysctls:";\n    for k in kernel.unprivileged_userns_clone kernel.apparmor_restrict_unprivileged_userns user.max_user_namespaces;\n    do\n        printf \'  %s = %s\\n\' "$k" "$(cat "/proc/sys/${k//./\\/}" 2> /dev/null || echo unavailable)";\n    done;\n    echo "kernel: $(uname -r)"\n}; probe' 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T05:33:11Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+unshare -Urn:
+OK
+unshare -n (root netns):
+unshare: unshare failed: Operation not permitted
+ip:
+/usr/sbin/ip
+nft:
+/usr/sbin/nft
+iptables:
+MISSING
+sysctls:
+  kernel.unprivileged_userns_clone = unavailable
+  kernel.apparmor_restrict_unprivileged_userns = unavailable
+  user.max_user_namespaces = 2147483647
+kernel: 4.19.0-gvisor
+----- end output -----
+EXIT_CODE=0

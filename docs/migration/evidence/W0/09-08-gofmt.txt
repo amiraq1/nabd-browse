@@ -1,0 +1,11 @@
+# evidence: W0/08-gofmt
+COMMAND: bash -c out=\$\(gofmt\ -l\ .\ 2\>\&1\)\;\ if\ \[\ -n\ \"\$out\"\ \]\;\ then\ echo\ \"\$out\"\;\ exit\ 1\;\ fi\;\ echo\ \"gofmt\ clean\" 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T05:29:54Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+spike/lightpanda/tests.go
+----- end output -----
+EXIT_CODE=1

@@ -1,0 +1,18 @@
+# evidence: S4/04-netns-bridge-c2
+COMMAND: go test ./internal/cdp/ -run TestLightpandaNetnsC2 -count=1 -v 
+CWD: /workspace/chats/4c3124d2d955b7b347859bcf
+UTC: 2026-12-03T05:33:27Z
+GIT_SHA: 87ee5cb (dirty)
+GO: go version go1.27.4 linux/amd64
+UNAME: Linux 6fld0jen4r 4.19.0-gvisor #1 SMP Sun Jan 10 15:06:54 PST 2016 x86_64 x86_64 x86_64 GNU/Linux
+----- begin output -----
+=== RUN   TestLightpandaNetnsC2
+    lightpanda_netns_test.go:119: engine endpoint=/tmp/nabd-c2-3666810557/cdp.sock pid=9006
+    lightpanda_netns_test.go:160: CONNECT decision: host=fixture.test reason="resolve failed: lookup fixture.test on 1.1.1.1:53: no such host" allowed=false
+    lightpanda_netns_test.go:186: loopback destination was reached directly: 1
+--- FAIL: TestLightpandaNetnsC2 (0.86s)
+FAIL
+FAIL	github.com/amiraq1/nabd-browse/internal/cdp	0.880s
+FAIL
+----- end output -----
+EXIT_CODE=1

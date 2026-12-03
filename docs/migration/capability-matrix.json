@@ -2,7 +2,7 @@
   "schema": 1,
   "engine_versions": {
     "chromium": "not installed in this environment (suite-only baseline)",
-    "lightpanda": "1.0.6 (release, x86_64-linux, sha256 a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467)"
+    "lightpanda": "1.0.6 (release, x86_64-linux, sha256 a9bff4c0b8498433cd16d8165a5e5b47181e5690d4c8e1f011d601f1f2e8a467; re-verified 2026-12-03)"
   },
   "rows": [
     {
@@ -24,8 +24,8 @@
       "required": true,
       "chromium": "PASS_SUITE",
       "lightpanda": "PARTIAL",
-      "evidence": "evidence/C/01-lightpanda-integration.txt;evidence/D/02-proxy-auth-behavior.txt;evidence/S4/02-02-cdp-auth-connect-gap.txt",
-      "note": "navigate reports success on proxy failure; corrected at the agent layer by proxy-decision correlation; typed outcome model not implemented"
+      "evidence": "evidence/WPB/01-01-outcome-model.txt;evidence/WPB/02-02-outcome-matrix-c2-http.txt",
+      "note": "typed outcome implemented and wired (transport/document/http_status/proxy_verdict); upstream HTTP status is not exposed by this engine, so 404/500/204 remain UNKNOWN; see evidence/WPB/01 and evidence/WPB/02"
     },
     {
       "capability": "js_evaluation",
@@ -38,9 +38,9 @@
       "capability": "dom_describe_attributes",
       "required": true,
       "chromium": "PASS_SUITE",
-      "lightpanda": "PARTIAL",
-      "evidence": "docs/spike-report.md",
-      "note": "DOM.getAttributes -> -32601"
+      "lightpanda": "PASS_WITH_WORKAROUND",
+      "evidence": "evidence/CDP/01-01-effect-table.txt;evidence/WPD/02-02-capability-golden.txt",
+      "note": "DOM.getAttributes returns -32601; attributes come from Runtime.evaluate and the capability is pinned unsupported for this build (evidence/WPD/02)"
     },
     {
       "capability": "accessibility_tree",
@@ -183,6 +183,30 @@
       "chromium": "PASS_SUITE",
       "lightpanda": "PASS",
       "evidence": "evidence/C/01-lightpanda-integration.txt"
+    },
+    {
+      "capability": "proxy_challenge_binding",
+      "required": true,
+      "chromium": "PASS_SUITE",
+      "lightpanda": "FAIL_CLOSED",
+      "evidence": "evidence/WPA/01-01-guard-predicate-matrix.txt;evidence/WPA/03-03-challenge-not-bindable.txt;evidence/WPA/04-04-c1-fail-closed.txt",
+      "note": "engine challenges with a requestId that was never paused, so the credential cannot be bound; C1 withdrawn, C2 required"
+    },
+    {
+      "capability": "capability_probe_effect_based",
+      "required": true,
+      "chromium": "PASS_SUITE",
+      "lightpanda": "PASS",
+      "evidence": "evidence/WPD/01-01-pinned-fail-closed.txt;evidence/WPD/02-02-capability-golden.txt",
+      "note": "effect-verified or ErrUnsupported; pinned by version+sha256"
+    },
+    {
+      "capability": "redirect_to_private_denied",
+      "required": true,
+      "chromium": "PASS_SUITE",
+      "lightpanda": "PASS",
+      "evidence": "evidence/WPC/01-01-s2-redirect-private.txt",
+      "note": "meta refresh, JS and decimal IPv4 to loopback denied; zero canary hits; allowed redirect control passes"
     }
   ]
 }
