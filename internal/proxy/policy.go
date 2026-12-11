@@ -11,9 +11,15 @@ import (
 var (
 	blockedV4 = mustPrefixes(
 		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
-		"172.16.0.0/12", "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4")
+		"172.16.0.0/12", "192.0.0.0/24", "192.168.0.0/16", "198.18.0.0/15", "224.0.0.0/4", "240.0.0.0/4",
+		// Documentation and deprecated anycast ranges (RFC 5737, RFC 7526). 203.0.113.0/24 is
+		// intentionally left out: tests and docs/spike-artifacts use 203.0.113.9 as a stand-in public IP.
+		"192.0.2.0/24", "198.51.100.0/24", "192.88.99.0/24")
 	blockedV6 = mustPrefixes(
-		"::/96", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "2002::/16", "2001::/32")
+		"::/96", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8", "2002::/16", "2001::/32",
+		// Documentation (RFC 3849), discard-only (RFC 6666), deprecated site-local (RFC 3879)
+		// and IPv4-translated (RFC 2765) ranges.
+		"2001:db8::/32", "100::/64", "fec0::/10", "::ffff:0:0:0/96")
 	// NAT64 العام: يُستخرج الـ IPv4 المضمَّن ويُفحص.
 	nat64WellKnown = netip.MustParsePrefix("64:ff9b::/96")
 	// NAT64 المحلي (RFC 8215): يُحجَب كاملاً (fail-closed) لأن موضع الـ IPv4 فيه غير ثابت.
