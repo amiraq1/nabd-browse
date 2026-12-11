@@ -6,13 +6,22 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -39,8 +48,12 @@ jobs:
           fi
           ! go list -f '{{.Imports}}' . ./mcp ./cmd/nbrowse | grep -E "internal/cdp|internal/session|chromedp|go-rod"
 
-      - name: Unit tests with race detector
-        run: go test -race -count=1 -short -v ./...
+      - name: Unit tests with race detector and coverage
+        run: go test -race -count=1 -short -coverprofile=cover.out -v ./...
+
+      - name: Coverage summary
+        run: |
+          echo "### Total coverage: $(go tool cover -func=cover.out | tail -n 1 | awk '{print $NF}')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Root Go API, MCP tools/list, and CLI acceptance tests
         run: go test -race -count=1 -v . ./mcp ./cmd/nbrowse
@@ -57,12 +70,46 @@ jobs:
           GOARCH: amd64
         run: go vet ./...
 
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: gofmt
+        run: |
+          out="$(gofmt -l $(git ls-files '*.go'))"
+          if [ -n "$out" ]; then
+            echo "gofmt needed for:"
+            echo "$out"
+            exit 1
+          fi
+
+      # Advisory until the existing findings are triaged (see AUDIT.md).
+      - name: staticcheck (advisory)
+        continue-on-error: true
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          $(go env GOPATH)/bin/staticcheck ./...
+
+      - name: govulncheck (advisory)
+        continue-on-error: true
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          $(go env GOPATH)/bin/govulncheck ./...
   live-e2e-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
@@ -112,15 +159,17 @@ jobs:
   live-lightpanda-linux:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
       - name: Cache Lightpanda binary (v1.0.6)
         id: lp-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .nabd-browse/cache/lightpanda/1.0.6
           key: lightpanda-linux-amd64-1.0.6-a9bff4c0
@@ -165,9 +214,11 @@ jobs:
     continue-on-error: true
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: go.mod
 
