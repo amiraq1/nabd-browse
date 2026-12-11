@@ -67,20 +67,20 @@ type LightpandaArgsConfig struct {
 // Anything not explicitly listed (including Chromium flags, TLS bypasses, proxy
 // overrides, CDP limits, or cache/cookie flags) fails closed.
 var allowedLPExtraFlags = map[string]bool{
-	"--timezone":                true,
-	"--locale":                  true,
-	"--render-font":             true,
-	"--log-filter":              true,
-	"--http-timeout":            true,
-	"--http-connect-timeout":    true,
-	"--http-max-concurrent":     true,
-	"--http-max-response-size":  true,
-	"--watchdog-ms":             true,
-	"--obey-robots":             true,
-	"--block-private-networks":  true,
-	"--block-cidrs":             true,
-	"--block-urls":              true,
-	"--adblock-lists":           true,
+	"--timezone":               true,
+	"--locale":                 true,
+	"--render-font":            true,
+	"--log-filter":             true,
+	"--http-timeout":           true,
+	"--http-connect-timeout":   true,
+	"--http-max-concurrent":    true,
+	"--http-max-response-size": true,
+	"--watchdog-ms":            true,
+	"--obey-robots":            true,
+	"--block-private-networks": true,
+	"--block-cidrs":            true,
+	"--block-urls":             true,
+	"--adblock-lists":          true,
 }
 
 func validateLightpandaExtraArgs(extra []string) error {

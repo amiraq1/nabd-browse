@@ -145,19 +145,19 @@ func (t *proxyBlockTracker) findSince(afterSeq uint64, hosts ...string) (string,
 
 // Session owns the runtime resources of one browser session.
 type Session struct {
-	id          string
-	mode        safety.Mode
-	profileMode ProfileMode
-	profileDir  string
-	sockDir     string
-	initialPage Page
-	proxy       ProxyInstance
-	blocks      *proxyBlockTracker
+	id           string
+	mode         safety.Mode
+	profileMode  ProfileMode
+	profileDir   string
+	sockDir      string
+	initialPage  Page
+	proxy        ProxyInstance
+	blocks       *proxyBlockTracker
 	engine       Engine
 	engineDiag   engine.SelectionDiagnostic
 	capabilities engine.Capabilities
 	guard        *safety.FetchGuard
-	audit       AuditLogger
+	audit        AuditLogger
 
 	idleTimeout             time.Duration
 	memoryLimitBytes        int64

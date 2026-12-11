@@ -870,7 +870,11 @@ localStorage.setItem("k_secret", "A_LS_VALUE");
 		_ = p1.Navigate(ctx, "http://e2e.test/set-state")
 		p2, _ := proc.NewPage(ctx)
 		_ = p2.Navigate(ctx, "http://e2e.test/read-state")
-		var evalOut struct{ Result struct{ Value string `json:"value"` } `json:"result"` }
+		var evalOut struct {
+			Result struct {
+				Value string `json:"value"`
+			} `json:"result"`
+		}
 		_ = proc.Call(ctx, p2.SessionID(), "Runtime.evaluate", map[string]any{
 			"expression": `"cookie=" + document.cookie + "|ls=" + localStorage.getItem("k_secret")`, "returnByValue": true,
 		}, &evalOut)

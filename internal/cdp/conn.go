@@ -81,12 +81,12 @@ type frameTransport interface {
 }
 
 type pipeTransport struct {
-	w          io.WriteCloser
-	r          io.ReadCloser
-	br         *bufio.Reader
-	maxBytes   int
-	writeTO    time.Duration
-	wmu        sync.Mutex
+	w        io.WriteCloser
+	r        io.ReadCloser
+	br       *bufio.Reader
+	maxBytes int
+	writeTO  time.Duration
+	wmu      sync.Mutex
 }
 
 func newPipeTransport(w io.WriteCloser, r io.ReadCloser, opts ConnOptions) *pipeTransport {
