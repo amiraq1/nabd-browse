@@ -90,9 +90,7 @@ jobs:
             exit 1
           fi
 
-      # Advisory until the existing findings are triaged (see AUDIT.md).
-      - name: staticcheck (advisory)
-        continue-on-error: true
+      - name: staticcheck
         run: |
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
           $(go env GOPATH)/bin/staticcheck ./...
