@@ -143,8 +143,8 @@ type chromiumPage struct {
 	p *cdp.Page
 }
 
-func (a chromiumPage) TargetID() string                        { return a.p.TargetID }
-func (a chromiumPage) SessionID() string                       { return a.p.SessionID }
+func (a chromiumPage) TargetID() string                             { return a.p.TargetID }
+func (a chromiumPage) SessionID() string                            { return a.p.SessionID }
 func (a chromiumPage) Navigate(ctx context.Context, u string) error { return a.p.Navigate(ctx, u) }
 
 func (p *chromiumProcess) NewPage(ctx context.Context) (Page, error) {
