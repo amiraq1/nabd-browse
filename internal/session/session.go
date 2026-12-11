@@ -45,10 +45,6 @@ func (a engineProcessAdapter) Exited() <-chan struct{} { return a.proc.Done() }
 func (a engineProcessAdapter) ExitError() error        { return a.proc.Err() }
 func (a engineProcessAdapter) Close() error            { return a.proc.Stop(context.Background()) }
 
-func defaultLauncher(ctx context.Context, opts cdp.Options) (Engine, error) {
-	return launchViaEngine(ctx, engine.NewChromiumAdapter(), opts)
-}
-
 func launchViaEngine(ctx context.Context, eng engine.Engine, opts cdp.Options) (Engine, error) {
 	proc, err := eng.Launch(ctx, engine.LaunchOptions{
 		ExecPath:     opts.ExecPath,
