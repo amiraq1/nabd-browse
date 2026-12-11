@@ -608,11 +608,3 @@ func originOfURL(raw string) string {
 	}
 	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
 }
-
-func urlHostname(raw string) string {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil {
-		return ""
-	}
-	return u.Hostname()
-}

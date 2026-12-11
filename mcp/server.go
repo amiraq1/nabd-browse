@@ -1070,10 +1070,6 @@ func toolJSONResult(v any) map[string]any {
 	}
 }
 
-type errEnvelope struct {
-	Error any `json:"error"`
-}
-
 func toolErrorResult(err error) map[string]any {
 	return toolErrorWithData(err, nil)
 }

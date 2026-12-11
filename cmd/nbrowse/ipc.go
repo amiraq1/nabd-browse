@@ -216,10 +216,6 @@ func readSecretFromSourceWithEnv(useStdin bool, fdNum int, secretRef string, std
 
 var validCLISecretName = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 
-func resolveSecretRefEnv(name string) (string, error) {
-	return resolveSecretRefWithEnv(name, nil)
-}
-
 func resolveSecretRefWithEnv(name string, lookupEnv func(string) string) (string, error) {
 	name = strings.TrimSpace(name)
 	if !validCLISecretName.MatchString(name) {
