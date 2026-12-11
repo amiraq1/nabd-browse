@@ -18,12 +18,12 @@ type mockProc struct {
 	caps engine.Capabilities
 }
 
-func (m *mockProc) Engine() engine.Kind              { return m.kind }
+func (m *mockProc) Engine() engine.Kind               { return m.kind }
 func (m *mockProc) Capabilities() engine.Capabilities { return m.caps }
-func (m *mockProc) Endpoint() string                 { return "ws://127.0.0.1:9222" }
-func (m *mockProc) Done() <-chan struct{}            { return m.Exited() }
-func (m *mockProc) Err() error                       { return m.ExitError() }
-func (m *mockProc) Stop(context.Context) error       { return m.Close() }
+func (m *mockProc) Endpoint() string                  { return "ws://127.0.0.1:9222" }
+func (m *mockProc) Done() <-chan struct{}             { return m.Exited() }
+func (m *mockProc) Err() error                        { return m.ExitError() }
+func (m *mockProc) Stop(context.Context) error        { return m.Close() }
 func (m *mockProc) Stats() (engine.ResourceStats, error) {
 	return engine.ResourceStats{Pid: m.Pid()}, nil
 }
