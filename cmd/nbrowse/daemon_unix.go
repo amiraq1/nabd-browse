@@ -245,7 +245,7 @@ func serveDaemonUnix(ctx context.Context, runDir string, exitAfterIdle time.Dura
 	return serveDaemonUnixWithAudit(ctx, runDir, "", exitAfterIdle, openFn)
 }
 
-func serveDaemonUnixWithAudit(ctx context.Context, runDir, auditDir string, exitAfterIdle time.Duration, openFn daemonOpenFunc) error {
+func serveDaemonUnixWithAudit(ctx context.Context, runDir, auditDir string, exitAfterIdle time.Duration, openFn daemonOpenFunc) (retErr error) {
 	if err := ensureSafeRunDir(runDir); err != nil {
 		return err
 	}
@@ -286,7 +286,11 @@ func serveDaemonUnixWithAudit(ctx context.Context, runDir, auditDir string, exit
 
 	core := newDaemonCore(runDir, exitAfterIdle, openFn)
 	core.audit = aud
-	defer core.closeAll()
+	defer func() {
+		if err := core.closeAll(); err != nil {
+			retErr = errors.Join(retErr, fmt.Errorf("shutdown: %w", err))
+		}
+	}()
 
 	srvCtx, cancel := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
