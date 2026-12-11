@@ -7,6 +7,7 @@ import (
 	"syscall"
 )
 
+//lint:ignore U1000 per-platform flag kept next to its twins in proc_unix.go and proc_other.go (false); no caller reads it yet
 const pdeathsigSupported = true
 
 func configureSupervisedProc(cmd *exec.Cmd) {

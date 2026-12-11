@@ -21,6 +21,7 @@ import (
 	"time"
 )
 
+//lint:ignore U1000 per-platform flag kept next to its twin in daemon_other.go (false); no caller reads it yet
 const daemonPlatformSupported = true
 
 var openTTYFile = func() (io.ReadWriteCloser, error) {

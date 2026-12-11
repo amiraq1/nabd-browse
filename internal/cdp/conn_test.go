@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -16,13 +17,12 @@ import (
 
 // fakeChrome يحاكي الطرف الآخر: يقرأ أوامر الـ Conn (fd 3) ويكتب ردوداً (fd 4).
 type fakeChrome struct {
-	t       *testing.T
-	cmdR    *os.File // نقرأ منه ما يكتبه Conn
-	respW   *os.File // نكتب إليه ما يقرأه Conn
-	br      *bufio.Reader
-	cmdW    *os.File
-	respR   *os.File
-	closeMu sync.Once
+	t     *testing.T
+	cmdR  *os.File // نقرأ منه ما يكتبه Conn
+	respW *os.File // نكتب إليه ما يقرأه Conn
+	br    *bufio.Reader
+	cmdW  *os.File
+	respR *os.File
 }
 
 func newFake(t *testing.T, opts ConnOptions) (*Conn, *fakeChrome) {
@@ -41,16 +41,26 @@ func newFake(t *testing.T, opts ConnOptions) (*Conn, *fakeChrome) {
 	return c, f
 }
 
-func (f *fakeChrome) req() wire {
-	f.t.Helper()
+// tryReq reads one request frame and returns an error instead of failing the test,
+// so it is safe to call from goroutines other than the test goroutine.
+func (f *fakeChrome) tryReq() (wire, error) {
 	f.cmdR.SetReadDeadline(time.Now().Add(5 * time.Second))
 	frame, err := readFrame(f.br, 1<<28)
 	if err != nil {
-		f.t.Fatalf("fake read: %v", err)
+		return wire{}, fmt.Errorf("fake read: %w", err)
 	}
 	var m wire
 	if err := json.Unmarshal(frame, &m); err != nil {
-		f.t.Fatalf("fake decode: %v (%q)", err, frame)
+		return wire{}, fmt.Errorf("fake decode: %w (%q)", err, frame)
+	}
+	return m, nil
+}
+
+func (f *fakeChrome) req() wire {
+	f.t.Helper()
+	m, err := f.tryReq()
+	if err != nil {
+		f.t.Fatal(err)
 	}
 	return m
 }
@@ -208,7 +218,7 @@ func TestContextTimeoutThenLateReplyIgnored(t *testing.T) {
 
 func TestDefaultTimeoutApplies(t *testing.T) {
 	c, f := newFake(t, ConnOptions{DefaultTimeout: 150 * time.Millisecond})
-	go f.req() // يقرأ ولا يرد
+	go func() { _, _ = f.tryReq() }() // يقرأ ولا يرد
 	start := time.Now()
 	err := c.Call(context.Background(), "", "Hang.hang", nil, nil)
 	if !errors.Is(err, context.DeadlineExceeded) {

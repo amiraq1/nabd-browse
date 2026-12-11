@@ -15,11 +15,6 @@ func strVal(s string) *rawAXVal {
 	return &rawAXVal{Type: "string", Value: b}
 }
 
-func boolProp(name string, v bool) rawAXProp {
-	b, _ := json.Marshal(v)
-	return rawAXProp{Name: name, Value: rawAXVal{Type: "boolean", Value: b}}
-}
-
 func TestSnapshotSchemaArabicRTLAndTruncationLimit(t *testing.T) {
 	longArabicName := strings.Repeat("أ", 300)
 	nodes := []rawAXNode{
