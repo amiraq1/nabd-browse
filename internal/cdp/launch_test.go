@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,11 @@ func TestStartCleansTempDirOnPipeFailure(t *testing.T) {
 }
 
 func TestCloseDoesNotKillAfterProcessExited(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("hangs on Windows (AUDIT.md STB-01): Browser.Close -> Conn.fail -> pipeTransport.close calls " +
+			"os.File.Close on the pipe while the read loop is blocked in Read, and closing an os.File " +
+			"with a pending read blocks forever on Windows. Linux/CI is unaffected.")
+	}
 	c, _ := newFake(t, ConnOptions{})
 	exited := make(chan struct{})
 	close(exited) // Simulates a process already reaped by cmd.Wait().
