@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -190,4 +191,43 @@ func TestNavigateTimeoutAndSanitizedErrors(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestCloseReportsProfileRemovalFailure(t *testing.T) {
+	sentinel := errors.New("locked by another process")
+	orig := removeAll
+	removeAll = func(string) error { return sentinel }
+	t.Cleanup(func() { removeAll = orig })
+
+	c, f := newFake(t, ConnOptions{})
+	f.respW.Close() // end the read loop first so Conn.Close cannot block on Windows pipes
+	exited := make(chan struct{})
+	close(exited)
+	b := &Browser{Conn: c, exited: exited, tmpDir: t.TempDir()}
+
+	err := b.Close()
+	if !errors.Is(err, sentinel) {
+		t.Fatalf("Close() = %v, want error wrapping %v", err, sentinel)
+	}
+	if again := b.Close(); again == nil || again.Error() != err.Error() {
+		t.Fatalf("second Close() = %v, want the same error as the first (%v)", again, err)
+	}
+}
+
+func TestCloseRemovesTemporaryProfile(t *testing.T) {
+	c, f := newFake(t, ConnOptions{})
+	f.respW.Close()
+	exited := make(chan struct{})
+	close(exited)
+	tmp := filepath.Join(t.TempDir(), "profile")
+	if err := os.Mkdir(tmp, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	b := &Browser{Conn: c, exited: exited, tmpDir: tmp}
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close() = %v", err)
+	}
+	if _, err := os.Stat(tmp); !os.IsNotExist(err) {
+		t.Fatalf("profile dir still exists: %v", err)
+	}
 }
