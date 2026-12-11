@@ -23,6 +23,9 @@ var (
 
 var pipeFn = os.Pipe
 
+// removeAll deletes the temporary profile on Close. Replaced in tests.
+var removeAll = os.RemoveAll
+
 // Options configures Launch.
 type Options struct {
 	// ExecPath is the engine binary. Empty selects FindEngine().
@@ -189,6 +192,7 @@ type Browser struct {
 	exited   chan struct{}
 	waitErr  error
 	closeOne sync.Once
+	closeErr error
 	killPG   func(int)
 }
 
@@ -328,7 +332,8 @@ func (b *Browser) StderrTail() string {
 }
 
 // Close asks the engine to quit, then kills its whole process group if still
-// running, waits, and removes the temporary profile. It is idempotent.
+// running, waits, and removes the temporary profile. It is idempotent: later calls
+// return the same error as the first, which is non-nil if the profile could not be removed.
 func (b *Browser) Close() error {
 	b.closeOne.Do(func() {
 		alreadyExited := func() bool {
@@ -359,8 +364,11 @@ func (b *Browser) Close() error {
 		<-b.exited
 		b.Conn.Close()
 		if b.tmpDir != "" {
-			os.RemoveAll(filepath.Clean(b.tmpDir))
+			// A leftover profile can hold cookies and session data, so report failure.
+			if err := removeAll(filepath.Clean(b.tmpDir)); err != nil {
+				b.closeErr = fmt.Errorf("cdp: remove temporary profile: %w", err)
+			}
 		}
 	})
-	return nil
+	return b.closeErr
 }
