@@ -639,14 +639,18 @@ func TestSecurityS4CredentialHygieneAndSecretRedaction(t *testing.T) {
 
 	rpc(1, "initialize", map[string]any{"protocolVersion": mcp.DefaultProtocolVersion})
 	_, _ = io.WriteString(inW, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
+	// MCP clients cannot choose user_data_dir for ephemeral profiles, so point the
+	// ephemeral profile root (os.MkdirTemp) at shortDir to keep the Unix socket path
+	// short and to locate the Lightpanda process by its command line.
+	t.Setenv("TMPDIR", shortDir)
 	rpc(2, "tools/call", map[string]any{
 		"name":      "browser_start",
-		"arguments": map[string]any{"mode": "interactive-approval", "profile": "ephemeral", "user_data_dir": shortDir},
+		"arguments": map[string]any{"mode": "interactive-approval", "profile": "ephemeral"},
 	})
 	// Parse session_id
 	startLine := scan.Text()
 	sid := extractJSONField(t, startLine, "session_id")
-	sockMarker := filepath.Join(shortDir, "lp-cdp.sock")
+	sockMarker := shortDir
 	pids := findLightpandaPIDs(sockMarker)
 	if len(pids) != 1 {
 		t.Fatalf("expected 1 LP PID for %s, got %v", sockMarker, pids)

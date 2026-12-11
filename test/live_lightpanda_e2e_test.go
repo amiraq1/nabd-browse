@@ -588,9 +588,12 @@ func TestLiveLightpandaMCPSelectAndUnknownOutcome(t *testing.T) {
 	}
 
 	// ProfilePersistent over MCP must fail closed with UNSUPPORTED_ENGINE_CAPABILITY.
+	// user_data_dir must sit inside the MCP profile base directory to reach the engine check.
+	profileBase := t.TempDir()
+	t.Setenv(mcp.EnvProfileBase, profileBase)
 	persistResp := callMCP("tools/call", map[string]any{
 		"name":      "browser_start",
-		"arguments": map[string]any{"mode": "read-only", "profile": "persistent", "user_data_dir": filepath.Join(t.TempDir(), "persist")},
+		"arguments": map[string]any{"mode": "read-only", "profile": "persistent", "user_data_dir": filepath.Join(profileBase, "persist")},
 	})
 	if persistResp.Result["isError"] != true {
 		t.Fatalf("expected MCP ProfilePersistent failure, got %+v", persistResp.Result)
