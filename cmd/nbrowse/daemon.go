@@ -287,9 +287,11 @@ func (d *daemonCore) removeStateFileLocked(sid string) {
 	_ = os.Remove(filepath.Join(d.runDir, sid+".state.json"))
 }
 
-func (d *daemonCore) writeStateFile(sess daemonSession) {
+// writeStateFile records the session so a later daemon can reap an orphaned
+// engine (reapStaleStates). Without it a crash would leak the browser process.
+func (d *daemonCore) writeStateFile(sess daemonSession) error {
 	if d.runDir == "" {
-		return
+		return nil
 	}
 	st := daemonStateFile{
 		SessionID:   sess.SessionID(),
@@ -302,11 +304,19 @@ func (d *daemonCore) writeStateFile(sess daemonSession) {
 		Mode:        sess.Mode(),
 		Profile:     sess.Profile(),
 	}
-	b, _ := json.Marshal(st)
-	_ = os.WriteFile(filepath.Join(d.runDir, sess.SessionID()+".state.json"), append(b, '\n'), 0o600)
+	b, err := json.Marshal(st)
+	if err != nil {
+		return fmt.Errorf("encode session state: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(d.runDir, sess.SessionID()+".state.json"), append(b, '\n'), 0o600); err != nil {
+		return fmt.Errorf("write session state: %w", err)
+	}
+	return nil
 }
 
-func (d *daemonCore) closeAll() {
+// closeAll closes every session and the audit logger, returning all failures.
+// Closing the audit logger writes its final checkpoint.
+func (d *daemonCore) closeAll() error {
 	d.mu.Lock()
 	sesses := make([]daemonSession, 0, len(d.sessions))
 	for sid, sess := range d.sessions {
@@ -319,12 +329,18 @@ func (d *daemonCore) closeAll() {
 	aud := d.audit
 	d.audit = nil
 	d.mu.Unlock()
+	var errs []error
 	for _, s := range sesses {
-		_ = s.Close()
+		if err := s.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close session %s: %w", s.SessionID(), err))
+		}
 	}
 	if aud != nil {
-		_ = aud.Close()
+		if err := aud.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("close audit log: %w", err))
+		}
 	}
+	return errors.Join(errs...)
 }
 
 func (d *daemonCore) getSession(sid string) (daemonSession, error) {
@@ -423,7 +439,16 @@ func (d *daemonCore) handleAgent(ctx context.Context, req ipcRequest) ipcRespons
 		d.hasHadSession = true
 		d.lastZeroAt = d.nowFn()
 		d.mu.Unlock()
-		d.writeStateFile(sess)
+		if err := d.writeStateFile(sess); err != nil {
+			// Fail closed: an unrecorded session cannot be reaped after a daemon crash.
+			d.mu.Lock()
+			delete(d.sessions, sess.SessionID())
+			d.mu.Unlock()
+			if cerr := sess.Close(); cerr != nil {
+				err = errors.Join(err, fmt.Errorf("close session: %w", cerr))
+			}
+			return ipcResponse{OK: false, Error: toSafetyError(err)}
+		}
 		data, _ := json.Marshal(map[string]any{
 			"session_id": sess.SessionID(),
 			"target_id":  sess.TargetID(),
