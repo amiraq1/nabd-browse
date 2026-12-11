@@ -451,13 +451,15 @@ type rpcError struct {
 // Serve reads newline-delimited JSON-RPC 2.0 messages from r and writes responses
 // strictly to w until r reaches EOF or ctx is canceled. All backend resources
 // (active sessions and audit logger) are closed cleanly on return.
-func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
+func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) (retErr error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	defer func() {
 		if c, ok := s.backend.(io.Closer); ok {
-			_ = c.Close()
+			if err := c.Close(); err != nil {
+				retErr = errors.Join(retErr, fmt.Errorf("close backend: %w", err))
+			}
 		}
 	}()
 
