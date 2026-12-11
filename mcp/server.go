@@ -99,6 +99,10 @@ type ManagedBackendConfig struct {
 	// DefaultMode overrides the safety mode when browser_start omits mode.
 	// Defaults to safety.ModeInteractiveApproval.
 	DefaultMode safety.Mode
+	// ProfileBaseDir confines browser_start's user_data_dir: persistent profiles must live
+	// strictly inside it. Defaults to $NBROWSE_PROFILE_BASE, then
+	// $XDG_STATE_HOME/nbrowse/profiles or ~/.local/state/nbrowse/profiles.
+	ProfileBaseDir string
 	// OnSessionOpen optionally exposes each new session's out-of-band human
 	// control hooks to a host application. Never exposed over MCP tools.
 	OnSessionOpen func(sessionID string, approver safety.Approver, resolveUnknown func(agent.UnknownResolution) error)
@@ -292,10 +296,14 @@ func (b *ManagedBackend) StartSession(ctx context.Context, in StartInput) (Sessi
 	if strings.TrimSpace(in.Profile) != "" {
 		prof = strings.TrimSpace(in.Profile)
 	}
+	userDataDir, err := confineProfileDir(resolveProfileBaseDir(b.cfg.ProfileBaseDir), prof, in.UserDataDir)
+	if err != nil {
+		return nil, err
+	}
 	m, err := agent.OpenManaged(ctx, agent.SessionConfig{
 		Mode:        mode,
 		ProfileMode: prof,
-		UserDataDir: in.UserDataDir,
+		UserDataDir: userDataDir,
 		AuditLogger: aud,
 	})
 	if err != nil {

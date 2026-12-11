@@ -59,6 +59,16 @@ The full agent-facing guide is in
 `browser_press`, `browser_scroll`, `browser_screenshot`. There is no approve,
 eval, or HTTP transport tool.
 
+### Persistent profile directory
+
+rowser_start's user_data_dir is accepted only with profile: persistent, and only
+when it resolves (after ilepath.Clean and symlink evaluation) to a subdirectory of
+the profile base directory. Relative values are taken relative to that base. The base is
+$NBROWSE_PROFILE_BASE, else $XDG_STATE_HOME/nbrowse/profiles, else
+~/.local/state/nbrowse/profiles. Anything else is rejected with PROFILE_DIR_NOT_ALLOWED.
+The CLI 
+browse start --user-data-dir is run by the human operator and is not restricted.
+
 ## Modes
 
 `interactive-approval` (default for MCP), `read-only`, and `custom`. Custom
