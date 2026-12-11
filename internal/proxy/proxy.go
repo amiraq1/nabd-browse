@@ -50,6 +50,15 @@ type Config struct {
 	ResolveTimeout time.Duration // default 5s
 	DialTimeout    time.Duration // default 10s
 	MaxDecisions   int           // retained decisions, default 10000
+	// IdleTimeout closes idle keep-alive connections from the browser.
+	// Default DefaultIdleTimeout; negative disables.
+	IdleTimeout time.Duration
+	// TunnelIdleTimeout closes a CONNECT tunnel after this long without traffic in
+	// either direction. Default DefaultTunnelIdleTimeout; negative disables.
+	TunnelIdleTimeout time.Duration
+	// MaxConns caps concurrently open client connections; further connections wait
+	// in the OS accept backlog. Default DefaultMaxConns; negative disables.
+	MaxConns int
 	// AuthToken, when non-empty, requires HTTP Basic Proxy-Authorization whose
 	// password matches AuthToken (constant-time) on every HTTP and CONNECT
 	// request. Optional only until CDP Fetch.authRequired wiring lands;
@@ -82,6 +91,9 @@ type Proxy struct {
 	decisions []Decision
 	conns     map[net.Conn]struct{}
 	closed    bool
+
+	serveErr  error
+	serveDone chan struct{} // closed when the accept loop has stopped
 }
 
 type methodCtxKey struct{}
@@ -110,6 +122,15 @@ func New(cfg Config) (*Proxy, error) {
 	}
 	if cfg.MaxDecisions == 0 {
 		cfg.MaxDecisions = 10000
+	}
+	if cfg.IdleTimeout == 0 {
+		cfg.IdleTimeout = DefaultIdleTimeout
+	}
+	if cfg.TunnelIdleTimeout == 0 {
+		cfg.TunnelIdleTimeout = DefaultTunnelIdleTimeout
+	}
+	if cfg.MaxConns == 0 {
+		cfg.MaxConns = DefaultMaxConns
 	}
 	if cfg.Dialer == nil {
 		d := net.Dialer{}
@@ -177,7 +198,11 @@ func New(cfg Config) (*Proxy, error) {
 		}
 		ln = tcpLn
 	}
-	p := &Proxy{cfg: cfg, ln: ln, sockPath: sockPath, conns: map[net.Conn]struct{}{}}
+	p := &Proxy{cfg: cfg, ln: ln, sockPath: sockPath, conns: map[net.Conn]struct{}{}, serveDone: make(chan struct{})}
+	serveLn := ln
+	if cfg.MaxConns > 0 {
+		serveLn = newLimitListener(ln, cfg.MaxConns)
+	}
 	p.tr = &http.Transport{
 		DialContext: func(ctx context.Context, _, addr string) (net.Conn, error) {
 			host, port, err := net.SplitHostPort(addr)
@@ -190,10 +215,42 @@ func New(cfg Config) (*Proxy, error) {
 		DisableCompression: true,
 		Proxy:              nil,
 	}
+	// No ReadTimeout/WriteTimeout: they would also cut long page loads and tunnels.
 	p.srv = &http.Server{Handler: http.HandlerFunc(p.handle), ReadHeaderTimeout: 10 * time.Second}
-	go p.srv.Serve(ln)
+	if cfg.IdleTimeout > 0 {
+		p.srv.IdleTimeout = cfg.IdleTimeout
+	}
+	go p.serve(serveLn)
 	return p, nil
 }
+
+// serve runs the accept loop. An error other than a normal shutdown is kept for
+// Err and recorded as a denied decision; the proxy then stops accepting.
+func (p *Proxy) serve(ln net.Listener) {
+	defer close(p.serveDone)
+	err := p.srv.Serve(ln)
+	p.mu.Lock()
+	closing := p.closed
+	p.mu.Unlock()
+	if err == nil || errors.Is(err, http.ErrServerClosed) || closing {
+		return
+	}
+	p.mu.Lock()
+	p.serveErr = fmt.Errorf("proxy: accept loop stopped: %w", err)
+	p.mu.Unlock()
+	p.record(Decision{Method: "SERVE", Host: p.Addr(), Reason: "accept loop stopped: " + err.Error()})
+}
+
+// Err returns the error that stopped the accept loop, or nil while the proxy is
+// serving or after a normal Close.
+func (p *Proxy) Err() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.serveErr
+}
+
+// Done is closed when the accept loop has stopped, for any reason.
+func (p *Proxy) Done() <-chan struct{} { return p.serveDone }
 
 // Addr returns the address of the listener (host:port or unix socket path).
 func (p *Proxy) Addr() string { return p.ln.Addr().String() }
@@ -488,11 +545,18 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// One timer shared by both directions closes a tunnel with no traffic at all.
+	touch := func() {}
+	var idle *time.Timer
+	if d := p.cfg.TunnelIdleTimeout; d > 0 {
+		idle = time.AfterFunc(d, cleanup)
+		touch = func() { idle.Reset(d) }
+	}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	pipe := func(dst, src net.Conn) {
 		defer wg.Done()
-		if _, err := io.Copy(dst, src); err != nil {
+		if _, err := io.Copy(activityWriter{dst, touch}, activityReader{src, touch}); err != nil {
 			dst.Close()
 			return
 		}
@@ -506,6 +570,9 @@ func (p *Proxy) handleConnect(w http.ResponseWriter, r *http.Request) {
 	go pipe(c, up)
 	go func() {
 		wg.Wait()
+		if idle != nil {
+			idle.Stop()
+		}
 		cleanup()
 	}()
 }
