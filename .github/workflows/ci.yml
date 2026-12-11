@@ -97,8 +97,7 @@ jobs:
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
           $(go env GOPATH)/bin/staticcheck ./...
 
-      - name: govulncheck (advisory)
-        continue-on-error: true
+      - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
           $(go env GOPATH)/bin/govulncheck ./...
