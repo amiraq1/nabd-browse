@@ -65,10 +65,26 @@ func profileDirDenied(msg string) error {
 	return safety.NewPolicyDenied("PROFILE_DIR_NOT_ALLOWED", msg)
 }
 
-// confineProfileDir validates the user_data_dir requested through MCP. A
-// profile directory is only accepted for persistent profiles, and only when it
-// resolves (after filepath.Clean and symlink evaluation) to a location strictly
-// inside the base directory. It returns the resolved path to use.
+// relUnder returns cand relative to root when cand lies strictly inside it.
+func relUnder(root, cand string) (string, bool) {
+	rel, err := filepath.Rel(root, cand)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return "", false
+	}
+	return rel, true
+}
+
+// confineProfileDir validates the user_data_dir requested through MCP and
+// creates it. A profile directory is only accepted for persistent profiles, and
+// only when it lies strictly inside the base directory. Creation goes through
+// os.Root, so a symlink swapped into the path (inside the base) between
+// validation and creation cannot redirect the new directory outside the base.
+// It returns the symlink-resolved path to hand to the engine.
+//
+// Limit: the engine receives a path string and opens it itself, so a process
+// that can already write inside the base directory could still swap a component
+// after this function returns. The base directory must therefore not be
+// writable by untrusted users (it is created 0700).
 func confineProfileDir(base, profile, requested string) (string, error) {
 	requested = strings.TrimSpace(requested)
 	if requested == "" {
@@ -84,21 +100,53 @@ func confineProfileDir(base, profile, requested string) (string, error) {
 	if err != nil {
 		return "", profileDirDenied("profile base directory is not usable")
 	}
-	resolvedBase, err := evalExisting(baseAbs)
+	if err := os.MkdirAll(baseAbs, 0o700); err != nil {
+		return "", profileDirDenied("profile base directory is not usable")
+	}
+	resolvedBase, err := filepath.EvalSymlinks(baseAbs)
 	if err != nil {
 		return "", profileDirDenied("profile base directory is not usable")
 	}
+
 	cand := requested
 	if !filepath.IsAbs(cand) {
 		cand = filepath.Join(baseAbs, cand)
 	}
-	resolved, err := evalExisting(filepath.Clean(cand))
+	cand = filepath.Clean(cand)
+
+	// Prefer the lexical location (relative to either spelling of the base).
+	// Otherwise resolve existing symlinks in the request; os.Root re-checks
+	// confinement when the directory is created below.
+	rel, ok := relUnder(baseAbs, cand)
+	if !ok {
+		rel, ok = relUnder(resolvedBase, cand)
+	}
+	if !ok {
+		resolved, err := evalExisting(cand)
+		if err != nil {
+			return "", profileDirDenied("user_data_dir cannot be resolved")
+		}
+		rel, ok = relUnder(resolvedBase, resolved)
+	}
+	if !ok {
+		return "", profileDirDenied("user_data_dir must be a subdirectory of the profile base directory (set " + EnvProfileBase + " to change it)")
+	}
+
+	root, err := os.OpenRoot(resolvedBase)
+	if err != nil {
+		return "", profileDirDenied("profile base directory is not usable")
+	}
+	defer root.Close()
+	if err := root.MkdirAll(rel, 0o700); err != nil {
+		return "", profileDirDenied("user_data_dir cannot be created inside the profile base directory (set " + EnvProfileBase + " to change it)")
+	}
+
+	final, err := filepath.EvalSymlinks(filepath.Join(resolvedBase, rel))
 	if err != nil {
 		return "", profileDirDenied("user_data_dir cannot be resolved")
 	}
-	rel, err := filepath.Rel(resolvedBase, resolved)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+	if _, ok := relUnder(resolvedBase, final); !ok {
 		return "", profileDirDenied("user_data_dir must be a subdirectory of the profile base directory (set " + EnvProfileBase + " to change it)")
 	}
-	return resolved, nil
+	return final, nil
 }

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/amiraq1/nabd-browse/internal/safety"
@@ -91,6 +92,74 @@ func TestConfineProfileDirRejectsSymlinkEscape(t *testing.T) {
 		if got, err := confineProfileDir(base, "persistent", req); err == nil {
 			t.Fatalf("%q escaped the base through a symlink: %q", req, got)
 		}
+	}
+	// Nothing may be created through the symlink.
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Fatalf("directories were created outside the base: %v, err=%v", entries, err)
+	}
+}
+
+func TestConfineProfileDirCreatesDirectoryInsideBase(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "profiles")
+	got, err := confineProfileDir(base, "persistent", "a/b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(got)
+	if err != nil || !fi.IsDir() {
+		t.Fatalf("expected %q to exist as a directory: %v", got, err)
+	}
+	if runtime.GOOS != "windows" && fi.Mode().Perm() != 0o700 {
+		t.Fatalf("permissions = %04o, want 0700", fi.Mode().Perm())
+	}
+}
+
+func TestConfineProfileDirDoesNotCreateWhenDenied(t *testing.T) {
+	root := t.TempDir()
+	base := filepath.Join(root, "profiles")
+	outside := filepath.Join(root, "outside", "x")
+	for _, req := range []string{outside, "../escape", "a/../../escape"} {
+		if _, err := confineProfileDir(base, "persistent", req); err == nil {
+			t.Fatalf("%q was accepted", req)
+		}
+	}
+	for _, p := range []string{filepath.Join(root, "outside"), filepath.Join(root, "escape")} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Fatalf("%q must not be created by a denied request (err=%v)", p, err)
+		}
+	}
+}
+
+func TestConfineProfileDirRejectsExistingFile(t *testing.T) {
+	base := t.TempDir()
+	if err := os.WriteFile(filepath.Join(base, "afile"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range []string{"afile", "afile/sub"} {
+		if got, err := confineProfileDir(base, "persistent", req); err == nil {
+			t.Fatalf("%q resolved to %q although it is a file", req, got)
+		}
+	}
+}
+
+func TestConfineProfileDirFollowsSymlinkInsideBase(t *testing.T) {
+	base := filepath.Join(t.TempDir(), "profiles")
+	if err := os.MkdirAll(filepath.Join(base, "real"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("real", filepath.Join(base, "alias")); err != nil {
+		t.Skipf("cannot create symlinks on this host: %v", err)
+	}
+	resolvedBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := confineProfileDir(base, "persistent", "alias/work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(resolvedBase, "real", "work"); got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }
 
