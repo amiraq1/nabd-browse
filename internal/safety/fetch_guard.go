@@ -261,8 +261,6 @@ func (g *FetchGuard) handlePaused(ctx context.Context, raw json.RawMessage) {
 	g.mu.Unlock()
 
 	block, reason := g.decidePaused(pr, prevURL)
-	cctx, cancel := context.WithTimeout(ctx, g.cfg.CallTimeout)
-	defer cancel()
 	if block {
 		g.emitViolation(Violation{
 			Time:   time.Now(),
@@ -271,15 +269,62 @@ func (g *FetchGuard) handlePaused(ctx context.Context, raw json.RawMessage) {
 			Origin: originOf(pr.URL),
 			Reason: reason,
 		})
-		_ = g.conn.Call(cctx, g.cfg.SessionID, "Fetch.failRequest", map[string]any{
-			"requestId":   pr.RequestID,
-			"errorReason": "BlockedByClient",
-		}, nil)
+		g.failPaused(ctx, pr)
 		return
 	}
-	_ = g.conn.Call(cctx, g.cfg.SessionID, "Fetch.continueRequest", map[string]any{
+	if err := g.call(ctx, "Fetch.continueRequest", map[string]any{
 		"requestId": pr.RequestID,
-	}, nil)
+	}); err != nil {
+		g.reportCallFailure(ctx, ReasonContinueRequestFailed, pr.Method, pr.URL)
+		// Fail closed: never leave an allowed-but-unconfirmed request paused or let
+		// it proceed ambiguously; cancel it instead.
+		g.failPaused(ctx, pr)
+	}
+}
+
+// Reasons attached to Violation{Kind: ViolationFetchCallFailed}.
+const (
+	// ViolationFetchCallFailed is the Violation.Kind emitted when a Fetch.* CDP
+	// call that enforces policy returns an error.
+	ViolationFetchCallFailed = "fetch_call_failed"
+
+	ReasonContinueRequestFailed = "continue_request_failed"
+	ReasonFailRequestFailed     = "fail_request_failed"
+	ReasonContinueAuthFailed    = "continue_with_auth_failed"
+	ReasonCancelAuthFailed      = "cancel_auth_failed"
+)
+
+// call issues one bounded CDP call on the guard session.
+func (g *FetchGuard) call(ctx context.Context, method string, params any) error {
+	cctx, cancel := context.WithTimeout(ctx, g.cfg.CallTimeout)
+	defer cancel()
+	return g.conn.Call(cctx, g.cfg.SessionID, method, params, nil)
+}
+
+// failPaused cancels a paused request with BlockedByClient and reports a failure
+// to do so.
+func (g *FetchGuard) failPaused(ctx context.Context, pr PausedRequest) {
+	if err := g.call(ctx, "Fetch.failRequest", map[string]any{
+		"requestId":   pr.RequestID,
+		"errorReason": "BlockedByClient",
+	}); err != nil {
+		g.reportCallFailure(ctx, ReasonFailRequestFailed, pr.Method, pr.URL)
+	}
+}
+
+// reportCallFailure records a failed policy-enforcing CDP call as a Violation.
+// Failures caused by the guard shutting down (ctx canceled) are not reported.
+func (g *FetchGuard) reportCallFailure(ctx context.Context, reason, method, rawURL string) {
+	if ctx.Err() != nil {
+		return
+	}
+	g.emitViolation(Violation{
+		Time:   time.Now(),
+		Kind:   ViolationFetchCallFailed,
+		Method: method,
+		Origin: originOf(rawURL),
+		Reason: reason,
+	})
 }
 
 func (g *FetchGuard) decidePaused(pr PausedRequest, prevURL string) (bool, string) {
@@ -349,18 +394,18 @@ func (g *FetchGuard) handleAuthRequired(ctx context.Context, raw json.RawMessage
 		return
 	}
 
-	cctx, cancel := context.WithTimeout(ctx, g.cfg.CallTimeout)
-	defer cancel()
-
 	if g.shouldProvideProxyAuth(ar) {
-		_ = g.conn.Call(cctx, g.cfg.SessionID, "Fetch.continueWithAuth", map[string]any{
+		if err := g.call(ctx, "Fetch.continueWithAuth", map[string]any{
 			"requestId": ar.RequestID,
 			"authChallengeResponse": map[string]any{
 				"response": "ProvideCredentials",
 				"username": g.cfg.ProxyAuthUser,
 				"password": g.cfg.ProxyAuthToken,
 			},
-		}, nil)
+		}); err != nil {
+			g.reportCallFailure(ctx, ReasonContinueAuthFailed, "", ar.AuthChallenge.Origin)
+			g.cancelAuth(ctx, ar)
+		}
 		return
 	}
 
@@ -370,12 +415,18 @@ func (g *FetchGuard) handleAuthRequired(ctx context.Context, raw json.RawMessage
 		Origin: ar.AuthChallenge.Origin,
 		Reason: "untrusted_or_non_proxy_auth_challenge",
 	})
-	_ = g.conn.Call(cctx, g.cfg.SessionID, "Fetch.continueWithAuth", map[string]any{
+	g.cancelAuth(ctx, ar)
+}
+
+func (g *FetchGuard) cancelAuth(ctx context.Context, ar authRequiredWire) {
+	if err := g.call(ctx, "Fetch.continueWithAuth", map[string]any{
 		"requestId": ar.RequestID,
 		"authChallengeResponse": map[string]any{
 			"response": "CancelAuth",
 		},
-	}, nil)
+	}); err != nil {
+		g.reportCallFailure(ctx, ReasonCancelAuthFailed, "", ar.AuthChallenge.Origin)
+	}
 }
 
 func (g *FetchGuard) shouldProvideProxyAuth(ar authRequiredWire) bool {
