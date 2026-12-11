@@ -6,8 +6,26 @@ import (
 	"unicode"
 )
 
-// SanitizeText removes bidirectional control characters (U+202A-U+202E,
-// U+2066-U+2069, U+061C), replaces Unicode Cc control characters other than
+// isStrippedFormatRune reports whether r is an invisible format character that
+// is removed from untrusted page text: bidirectional controls (U+202A-U+202E,
+// U+2066-U+2069, U+061C) and characters that can hide text or split keywords
+// without being visible (U+00AD, U+180E, U+200B, U+2060-U+2064, U+FEFF, and the
+// Tag / Variation Selectors Supplement blocks U+E0000-U+E01EF).
+// ZWNJ (U+200C) and ZWJ (U+200D) are deliberately not listed.
+func isStrippedFormatRune(r rune) bool {
+	switch {
+	case r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069, r == 0x061C:
+		return true
+	case r == 0x00AD, r == 0x180E, r == 0x200B, r >= 0x2060 && r <= 0x2064, r == 0xFEFF:
+		return true
+	case r >= 0xE0000 && r <= 0xE01EF:
+		return true
+	}
+	return false
+}
+
+// SanitizeText removes the invisible format characters listed on
+// isStrippedFormatRune, replaces Unicode Cc control characters other than
 // \n and \t with spaces, preserves U+200C (ZWNJ) and U+200D (ZWJ), and caps
 // output at maxRunes (when maxRunes > 0).
 func SanitizeText(s string, maxRunes int) (out string, sanitized bool, truncated bool) {
@@ -16,7 +34,7 @@ func SanitizeText(s string, maxRunes int) (out string, sanitized bool, truncated
 	n := 0
 	for _, r := range s {
 		switch {
-		case (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) || r == 0x061C:
+		case isStrippedFormatRune(r):
 			sanitized = true
 			continue
 		case r == 0x200C || r == 0x200D:

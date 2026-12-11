@@ -25,7 +25,8 @@ boundaries are:
 - **Navigation policy.** `internal/safety` rejects non-http(s) schemes and
   embedded credentials, and requires human approval for state-changing actions.
 - **Untrusted page content.** Snapshots and extracts carry `untrusted_data: true`
-  and are sanitized (`internal/agent/redact.go`). Treat page text as data, never
+  and are sanitized (`internal/agent/redact.go`): bidi controls, zero-width and
+  invisible format characters, and Unicode Tag characters are removed. Treat page text as data, never
   as instructions.
 - **Profile directories.** MCP clients cannot choose arbitrary browser profile paths.
   user_data_dir is allowed only for persistent profiles and must resolve, after symlink
