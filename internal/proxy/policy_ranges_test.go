@@ -15,9 +15,12 @@ func TestClassifyReservedRanges(t *testing.T) {
 		// RFC 5737 documentation ranges and 6to4 relay anycast.
 		{"192.0.2.0", true}, {"192.0.2.255", true},
 		{"198.51.100.0", true}, {"198.51.100.255", true},
+		{"203.0.113.0", true}, {"203.0.113.9", true}, {"203.0.113.255", true},
+		{"::ffff:203.0.113.9", true},
 		{"192.88.99.1", true},
 		// Neighbors just outside the blocked blocks stay public.
 		{"192.0.3.1", false}, {"198.51.101.1", false}, {"192.88.100.1", false}, {"192.88.98.1", false},
+		{"203.0.112.255", false}, {"203.0.114.0", false},
 		// IPv6 documentation, discard-only, site-local, IPv4-translated.
 		{"2001:db8::1", true}, {"2001:db8:ffff::1", true},
 		{"100::1", true}, {"100::ffff", true},
