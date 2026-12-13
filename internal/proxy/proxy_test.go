@@ -72,6 +72,11 @@ func (d *dialLog) list() []string {
 	return append([]string(nil), d.dials...)
 }
 
+// testPublicHost is the address stubbed resolvers return for "a public host".
+// It must stay outside every blocked range in policy.go (TEST-NET-3 is now
+// blocked, so a documentation address cannot be used here).
+const testPublicHost = "8.8.8.8"
+
 func ip(s string) []netip.Addr { return []netip.Addr{netip.MustParseAddr(s)} }
 
 func newTestProxy(t *testing.T, res *stubResolver, dl *dialLog) *Proxy {
@@ -115,21 +120,21 @@ func upstream(t *testing.T) *httptest.Server {
 
 func TestAllowedPublicIsDialedByVerifiedIP(t *testing.T) {
 	up := upstream(t)
-	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
 	p := newTestProxy(t, res, dl)
 	code, body := get(t, client(p), "http://site.test/hello")
 	if code != 200 || body != "hello " {
 		t.Fatalf("got %d %q (hop-by-hop proxy headers must be stripped)", code, body)
 	}
-	if got := dl.list(); len(got) != 1 || got[0] != "203.0.113.9:80" {
+	if got := dl.list(); len(got) != 1 || got[0] != testPublicHost+":80" {
 		t.Fatalf("dials = %v", got)
 	}
 	if res.total() != 1 {
 		t.Fatalf("resolver calls = %d, want 1", res.total())
 	}
 	ds := p.Decisions()
-	if len(ds) != 1 || !ds[0].Allowed || ds[0].Dialed != "203.0.113.9:80" {
+	if len(ds) != 1 || !ds[0].Allowed || ds[0].Dialed != testPublicHost+":80" {
 		t.Fatalf("decisions = %+v", ds)
 	}
 }
@@ -198,7 +203,7 @@ func TestDNSRebindingIsPinned(t *testing.T) {
 	up := upstream(t)
 	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) {
 		if n == 1 {
-			return ip("203.0.113.9"), nil
+			return ip(testPublicHost), nil
 		}
 		return ip("127.0.0.1"), nil
 	}}
@@ -211,7 +216,7 @@ func TestDNSRebindingIsPinned(t *testing.T) {
 	if code, _ := get(t, c, "http://rebind.test/"); code != http.StatusForbidden {
 		t.Fatalf("second request status %d, want 403", code)
 	}
-	if got := dl.list(); len(got) != 1 || got[0] != "203.0.113.9:80" {
+	if got := dl.list(); len(got) != 1 || got[0] != testPublicHost+":80" {
 		t.Fatalf("dials = %v, want only the verified public IP", got)
 	}
 	if res.total() != 2 {
@@ -224,7 +229,7 @@ func TestRedirectToLoopbackIsBlocked(t *testing.T) {
 		t.Skip("nbrowse_testloopback build")
 	}
 	up := upstream(t)
-	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
 	p := newTestProxy(t, res, dl)
 	// العميل يتبع إعادة التوجيه افتراضياً؛ الطلب الثاني إلى 127.0.0.1 يجب أن يُرفض.
@@ -269,7 +274,7 @@ func TestConnectTunnelAllowedAndBlocked(t *testing.T) {
 			go func() { io.Copy(c, c); c.Close() }()
 		}
 	}()
-	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 	dl := &dialLog{target: func() string { return echo.Addr().String() }}
 	p := newTestProxy(t, res, dl)
 
@@ -283,7 +288,7 @@ func TestConnectTunnelAllowedAndBlocked(t *testing.T) {
 	if _, err := io.ReadFull(br, buf); err != nil || string(buf) != "ping" {
 		t.Fatalf("echo through tunnel: %q %v", buf, err)
 	}
-	if got := dl.list(); len(got) != 1 || got[0] != "203.0.113.9:443" {
+	if got := dl.list(); len(got) != 1 || got[0] != testPublicHost+":443" {
 		t.Fatalf("dials = %v", got)
 	}
 
@@ -325,7 +330,7 @@ func TestFailureModes(t *testing.T) {
 		}
 	})
 	t.Run("dial failure is 502 not 403", func(t *testing.T) {
-		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 		dl := &dialLog{err: errors.New("refused")}
 		p := newTestProxy(t, res, dl)
 		if code, _ := get(t, client(p), "http://down.test/"); code != http.StatusBadGateway {
@@ -337,7 +342,7 @@ func TestFailureModes(t *testing.T) {
 		}
 	})
 	t.Run("non-proxy request is 400", func(t *testing.T) {
-		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+		res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 		p := newTestProxy(t, res, &dialLog{target: func() string { return "127.0.0.1:1" }})
 		resp, err := http.Get("http://" + p.Addr() + "/direct")
 		if err != nil {
@@ -390,7 +395,7 @@ func TestCloseClosesTunnelsAndListener(t *testing.T) {
 			go func() { io.Copy(io.Discard, c); c.Close() }()
 		}
 	}()
-	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 	dl := &dialLog{target: func() string { return echo.Addr().String() }}
 	p, _ := New(Config{Resolver: res, Dialer: dl.Dial})
 	c, br, st := rawConnect(t, p, "site.test:443")
@@ -410,7 +415,7 @@ func TestCloseClosesTunnelsAndListener(t *testing.T) {
 
 func TestProxyAuth(t *testing.T) {
 	up := upstream(t)
-	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
 	const token = "s3cr3t-session-token"
 	p, err := New(Config{Resolver: res, Dialer: dl.Dial, AuthToken: token})
@@ -469,7 +474,7 @@ func TestConcurrentPostDecisionsAccurate(t *testing.T) {
 		fmt.Fprint(w, r.Method)
 	}))
 	defer up.Close()
-	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 	dl := &dialLog{target: func() string { return up.Listener.Addr().String() }}
 
 	var mu sync.Mutex
@@ -514,8 +519,8 @@ func TestConcurrentPostDecisionsAccurate(t *testing.T) {
 		if d.Method != http.MethodPost {
 			t.Errorf("decision[%d].Method = %q, want POST", i, d.Method)
 		}
-		if d.Dialed != "203.0.113.9:80" {
-			t.Errorf("decision[%d].Dialed = %q, want 203.0.113.9:80", i, d.Dialed)
+		if d.Dialed != testPublicHost+":80" {
+			t.Errorf("decision[%d].Dialed = %q, want %s:80", i, d.Dialed, testPublicHost)
 		}
 	}
 }
@@ -548,7 +553,7 @@ func TestHopByHopStrippedFromResponse(t *testing.T) {
 			}(c)
 		}
 	}()
-	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 	dl := &dialLog{target: func() string { return ln.Addr().String() }}
 	p := newTestProxy(t, res, dl)
 
@@ -597,7 +602,7 @@ func shortSocketPath(t *testing.T) string {
 func TestProxyUnixSocket_BasicAndCleanup(t *testing.T) {
 	sockPath := shortSocketPath(t)
 
-	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
+	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip(testPublicHost), nil }}
 	dl := &dialLog{target: func() string { return "127.0.0.1:0" }}
 
 	p, err := New(Config{
@@ -682,7 +687,7 @@ func TestProxy_TestOriginHandler(t *testing.T) {
 		if h == "blocked.private" || h == "e2e.test" {
 			return ip("10.0.0.1"), nil
 		}
-		return ip("203.0.113.9"), nil
+		return ip(testPublicHost), nil
 	}}
 	dl := &dialLog{target: func() string { return "127.0.0.1:0" }}
 
