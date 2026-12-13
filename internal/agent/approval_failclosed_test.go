@@ -123,7 +123,7 @@ func TestApprovalPathsFailClosedWhenGateErrors(t *testing.T) {
 		name string
 		// run performs the action and returns the error plus how many times the
 		// browser side effect ran.
-		run func(t *testing.T, ag *Agent, fc *fakeBrowserClient, cc *countingClient, approvalID string) (error, int)
+		run func(t *testing.T, ag *Agent, fc *fakeBrowserClient, cc *countingClient, approvalID string) (int, error)
 	}
 	navCount := func(fc *fakeBrowserClient) *atomic.Int32 {
 		var n atomic.Int32
@@ -133,16 +133,16 @@ func TestApprovalPathsFailClosedWhenGateErrors(t *testing.T) {
 		return &n
 	}
 	sites := []site{
-		{"Goto", func(t *testing.T, ag *Agent, fc *fakeBrowserClient, _ *countingClient, id string) (error, int) {
+		{"Goto", func(t *testing.T, ag *Agent, fc *fakeBrowserClient, _ *countingClient, id string) (int, error) {
 			n := navCount(fc)
 			_, err := ag.Goto(context.Background(), GotoInput{URL: "https://example.com/next", ApprovalID: id})
-			return err, int(n.Load())
+			return int(n.Load()), err
 		}},
-		{"Screenshot", func(t *testing.T, ag *Agent, _ *fakeBrowserClient, cc *countingClient, id string) (error, int) {
+		{"Screenshot", func(t *testing.T, ag *Agent, _ *fakeBrowserClient, cc *countingClient, id string) (int, error) {
 			_, err := ag.Screenshot(context.Background(), ScreenshotInput{ApprovalID: id})
-			return err, int(cc.shots.Load())
+			return int(cc.shots.Load()), err
 		}},
-		{"Click via runRefMutation", func(t *testing.T, ag *Agent, fc *fakeBrowserClient, _ *countingClient, id string) (error, int) {
+		{"Click via runRefMutation", func(t *testing.T, ag *Agent, fc *fakeBrowserClient, _ *countingClient, id string) (int, error) {
 			snap, err := ag.Snapshot(context.Background())
 			if err != nil {
 				t.Fatal(err)
@@ -152,9 +152,9 @@ func TestApprovalPathsFailClosedWhenGateErrors(t *testing.T) {
 			fc.clickHook = func() { n.Add(1) }
 			fc.mu.Unlock()
 			_, err = ag.Click(context.Background(), ActionInput{SnapshotID: snap.SnapshotID, Ref: 3, ApprovalID: id})
-			return err, int(n.Load())
+			return int(n.Load()), err
 		}},
-		{"FillForm", func(t *testing.T, ag *Agent, fc *fakeBrowserClient, _ *countingClient, id string) (error, int) {
+		{"FillForm", func(t *testing.T, ag *Agent, fc *fakeBrowserClient, _ *countingClient, id string) (int, error) {
 			snap, err := ag.Snapshot(context.Background())
 			if err != nil {
 				t.Fatal(err)
@@ -165,7 +165,7 @@ func TestApprovalPathsFailClosedWhenGateErrors(t *testing.T) {
 			})
 			fc.mu.Lock()
 			defer fc.mu.Unlock()
-			return err, len(fc.inserts)
+			return len(fc.inserts), err
 		}},
 	}
 
@@ -175,7 +175,7 @@ func TestApprovalPathsFailClosedWhenGateErrors(t *testing.T) {
 				fc := newFakeClient()
 				cc := &countingClient{fakeBrowserClient: fc}
 				ag := newGateTestAgent(t, c.gate, cc)
-				err, executed := s.run(t, ag, fc, cc, c.approvalID)
+				executed, err := s.run(t, ag, fc, cc, c.approvalID)
 				if c.wantExec {
 					if err != nil || executed == 0 {
 						t.Fatalf("positive control: err=%v executed=%d, want nil and >0", err, executed)
