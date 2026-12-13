@@ -1008,6 +1008,9 @@ func (a *Agent) runRefMutation(
 	if err != nil {
 		return nil, err
 	}
+	// ^ Pre-classification check: the ref is current for this snapshot and
+	// generation and its live fingerprint matches, so Classify below judges the
+	// element that actually exists. Nothing here has been approved yet.
 
 	pageURL := a.currentPageURL(ctx)
 	var auditFields []audit.Field
@@ -1045,6 +1048,11 @@ func (a *Agent) runRefMutation(
 	if class.Level == safety.DecisionApprove {
 		decision = audit.DecisionApproval
 		// Re-verify live fingerprint and page URL right before Request/Consume (§8.4 item 6).
+		// This second resolveAndVerifyLive is a deliberate TOCTOU barrier, not a
+		// duplicate of the one above: the first ran before classification, while
+		// this one runs after Classify (and, on the approved call, after the human
+		// may have waited) so the approval Tuple binds the fingerprint and URL
+		// that exist now. Do not remove it or reuse the earlier entry here.
 		liveEntry, lErr := a.resolveAndVerifyLive(ctx, snapshotID, ref)
 		if lErr != nil {
 			return nil, lErr
