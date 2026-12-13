@@ -411,6 +411,14 @@ func stripHopByHop(h http.Header) {
 	}
 }
 
+// authorized reports whether r carries valid proxy credentials.
+//
+// An empty AuthToken disables authentication and every request passes. This is
+// intentional and only reachable from inside the module (internal/ is not
+// importable): the one production caller, session.Open, always sets a random
+// 32-byte token, so the empty case exists for tests that exercise the proxy
+// without credentials. Do not make New reject it without updating those tests
+// (AUDIT.md SEC-04 / Q-04 records this decision).
 func (p *Proxy) authorized(r *http.Request) bool {
 	if p.cfg.AuthToken == "" {
 		return true
