@@ -70,6 +70,28 @@ jobs:
           GOARCH: amd64
         run: go vet ./...
 
+  # Runs the code on Windows, not only type-checks it. -race is omitted because
+  # it needs CGO, which is not set up on the runner.
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: go.mod
+
+      - name: Go vet (Windows)
+        run: go vet ./...
+
+      - name: Build (Windows)
+        run: go build -buildvcs=false ./...
+
+      - name: Short tests (Windows)
+        run: go test -count=1 -short ./...
+
   lint:
     runs-on: ubuntu-latest
     steps:
