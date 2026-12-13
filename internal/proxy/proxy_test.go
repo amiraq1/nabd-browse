@@ -567,13 +567,35 @@ func TestHopByHopStrippedFromResponse(t *testing.T) {
 	}
 }
 
-func TestProxyUnixSocket_BasicAndCleanup(t *testing.T) {
-	dir := t.TempDir()
-	sockDir := filepath.Join(dir, "sockdir")
+// maxUnixSocketPath is the usable length of an AF_UNIX path (sun_path is 108
+// bytes on Linux and Windows, including the terminating NUL).
+const maxUnixSocketPath = 107
+
+// shortSocketPath returns a socket path inside a fresh 0700 directory with
+// deliberately short names. t.TempDir embeds the test name, which pushes the
+// path past sun_path when TEMP is long (common on Windows CI runners), and the
+// failure then looks like a proxy bug ("bind: invalid argument").
+func shortSocketPath(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "nb")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	sockDir := filepath.Join(dir, "s")
 	if err := os.Mkdir(sockDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	sockPath := filepath.Join(sockDir, "proxy.sock")
+	sockPath := filepath.Join(sockDir, "p.sock")
+	if len(sockPath) > maxUnixSocketPath {
+		t.Skipf("socket path is %d bytes, over the %d-byte sun_path limit; TEMP (%q) is too long for AF_UNIX",
+			len(sockPath), maxUnixSocketPath, os.TempDir())
+	}
+	return sockPath
+}
+
+func TestProxyUnixSocket_BasicAndCleanup(t *testing.T) {
+	sockPath := shortSocketPath(t)
 
 	res := &stubResolver{answer: func(h string, n int) ([]netip.Addr, error) { return ip("203.0.113.9"), nil }}
 	dl := &dialLog{target: func() string { return "127.0.0.1:0" }}
