@@ -823,11 +823,12 @@ func TestParityMCPContractsBothEngines(t *testing.T) {
 				return 0
 			}
 			userRef := findRef(interObj, "textbox", "الاسم")
-			passRef := findRef(interObj, "textbox", "الرمز")
-			selRef := findRef(interObj, "combobox", "الدولة")
-			normBtn := findRef(interObj, "button", "تنفيذ عادي")
-			enterBtn := findRef(interObj, "button", "زر الإدخال")
-			payBtn := findRef(interObj, "button", "تأكيد")
+			var passRef, selRef, normBtn, enterBtn, payBtn int
+			_ = findRef(interObj, "textbox", "الرمز")
+			_ = findRef(interObj, "combobox", "الدولة")
+			_ = findRef(interObj, "button", "تنفيذ عادي")
+			_ = findRef(interObj, "button", "زر الإدخال")
+			_ = findRef(interObj, "button", "تأكيد")
 
 			// 6. browser_fill (value + secret_ref)
 			_, fillValObj, isErr := callTool("browser_fill", map[string]any{"session_id": sid, "snapshot_id": snapID, "ref": userRef, "value": "أحمد"})

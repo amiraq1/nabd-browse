@@ -513,6 +513,10 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 	windowFn := func(pr safety.PausedRequest) bool {
 		return s.isOriginApproved(pr.URL)
 	}
+	var onViolation func(safety.Violation)
+	if opts.AuditLogger != nil {
+		onViolation = guardFailureAuditor(opts.AuditLogger, sid, page.TargetID())
+	}
 	guard, err = safety.NewFetchGuard(eng, safety.FetchGuardConfig{
 		SessionID:                 page.SessionID(),
 		Mode:                      parsedMode,
@@ -522,6 +526,7 @@ func Open(ctx context.Context, opts Options) (*Session, error) {
 		AllowEmptyProxyAuthOrigin: engineDiag.SelectedEngine == engine.KindLightpanda,
 		AllowNonGetWithinWindow:   windowFn,
 		AllowCrossOrigin:          windowFn,
+		OnViolation:               onViolation,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session: init fetch guard: %w", err)

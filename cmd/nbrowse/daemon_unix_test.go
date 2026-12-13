@@ -313,7 +313,7 @@ func TestUnixDaemonDualSocketPermissionsAndEndToEndFlow(t *testing.T) {
 	approvalID := env.Error.Details["approval_id"].(string)
 
 	// Without /dev/tty confirmation -> approve fails with exit 3 and does NOT grant.
-	d, _, errBuf = newDeps(errors.New("no /dev/tty"))
+	d, _, _ = newDeps(errors.New("no /dev/tty"))
 	if code := runCLI(ctx, []string{"approve", "--run-dir", runDir, approvalID}, d); code != 3 {
 		t.Fatalf("approve without tty exit=%d, want 3", code)
 	}
@@ -333,7 +333,7 @@ func TestUnixDaemonDualSocketPermissionsAndEndToEndFlow(t *testing.T) {
 	}
 
 	// Trigger UNKNOWN_OUTCOME -> exit 5 -> resolve-unknown via admin.sock + TTY -> exit 0.
-	d, out, errBuf = newDeps(nil)
+	d, out, _ = newDeps(nil)
 	_ = runCLI(ctx, []string{"snapshot", "--run-dir", runDir, "--session", sid}, d)
 	_ = json.Unmarshal(out.Bytes(), &snapRes)
 	mu.Lock()

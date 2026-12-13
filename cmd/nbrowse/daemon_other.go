@@ -11,6 +11,7 @@ import (
 	"time"
 )
 
+//lint:ignore U1000 per-platform flag, twin of the unix variant in daemon_unix.go; no caller reads it yet
 const daemonPlatformSupported = false
 
 var errDaemonUnsupported = errors.New("nbrowse daemon/IPC and /dev/tty approval are unsupported on this platform; use Linux/Unix for daemon mode or run Go API / mcp stdio")

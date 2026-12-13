@@ -286,7 +286,6 @@ func TestOpenFetchGuardReceivesSameProxyAddrAndToken(t *testing.T) {
 	authDone := make(chan struct{})
 
 	// Wrap fakeEngine to inspect Fetch.continueWithAuth.
-	type capEngine struct{ *fakeEngine }
 	ce := &struct {
 		*fakeEngine
 	}{fakeEngine: eng}
